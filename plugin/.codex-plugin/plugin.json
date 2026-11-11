@@ -1,0 +1,31 @@
+{
+  "interface": {
+    "displayName": "Minecraft Skin Artist",
+    "shortDescription": "Create Minecraft player skins",
+    "longDescription": "Create Minecraft player skin PNGs from a text description or optional character reference. Includes built-in Steve and Alex UV mappings, double-layer texture support, 64\u00d764 Java-compatible output, optional high-resolution variants, previews and structural validation. Does not need user-supplied UV reference images. Outputs high-resolution skins without claiming native vanilla Java import compatibility. v0.3 adds reference-led pixel design: revised anime 8x8 face, layered side locks, theme-specific clothing and a distinct hand-painted HD 16x16 face for 128px output.",
+    "category": "Creativity",
+    "capabilities": [],
+    "defaultPrompt": "\u4e3a\u6211\u6839\u636e\u6587\u5b57\u63cf\u8ff0\u5236\u4f5c\u4e00\u5957 Minecraft \u76ae\u80a4\uff0c\u4f7f\u7528\u5185\u7f6e UV \u5750\u6807\uff0c\u5e76\u5bfc\u51fa 64\u00d764 PNG\u3002",
+    "developerName": "Charlotte Smith"
+  },
+  "name": "minecraft-skin-artist",
+  "version": "0.3.0",
+  "description": "Generate Minecraft player skin PNG files using built-in Steve/Alex UV coordinates, selectable resolutions, layer handling and validation. No UV template upload required.",
+  "author": {
+    "name": "Charlotte Smith",
+    "email": "strobe-winners.3x+8v3mhh4141@icloud.com"
+  },
+  "keywords": [
+    "minecraft",
+    "skin",
+    "pixel-art",
+    "uv",
+    "steve",
+    "alex",
+    "anime",
+    "chibi",
+    "pixel-art-anime",
+    "techwear"
+  ],
+  "skills": "./skills"
+}

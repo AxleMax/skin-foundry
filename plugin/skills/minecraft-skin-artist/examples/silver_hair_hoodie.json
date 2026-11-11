@@ -1,0 +1,33 @@
+{
+  "name": "Silver-haired blue-eyed hoodie character",
+  "model": "alex",
+  "size": 128,
+  "layer_mode": "double",
+  "style": "pixel_clean",
+  "palette": {
+    "skin": "#E4B894",
+    "skin_shadow": "#C79370",
+    "hair": "#DCE5F1",
+    "hair_shadow": "#A0B0C6",
+    "hair_highlight": "#FFFFFF",
+    "eyes": "#408FE4",
+    "top": "#20242F",
+    "top_shadow": "#111723",
+    "top_highlight": "#444C5E",
+    "trim": "#76B3E6",
+    "pants": "#293047",
+    "pants_shadow": "#1B2234",
+    "shoes": "#131923"
+  },
+  "features": {
+    "hair_style": "short",
+    "outfit": "hoodie",
+    "sleeves": "long",
+    "expression": "neutral",
+    "eyewear": "none",
+    "hood": true,
+    "pants_style": "trousers",
+    "shoes_style": "sneakers",
+    "pattern": "none"
+  }
+}

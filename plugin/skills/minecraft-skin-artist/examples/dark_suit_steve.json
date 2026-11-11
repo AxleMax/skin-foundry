@@ -1,0 +1,33 @@
+{
+  "name": "Black-suit silver-haired character",
+  "model": "steve",
+  "size": 256,
+  "layer_mode": "double",
+  "style": "pixel_clean",
+  "palette": {
+    "skin": "#E9B995",
+    "hair": "#303744",
+    "hair_shadow": "#171C26",
+    "hair_highlight": "#555F70",
+    "eyes": "#5AAAB4",
+    "top": "#1F232E",
+    "top_shadow": "#11151E",
+    "top_highlight": "#353B48",
+    "trim": "#A83D48",
+    "accent": "#F4F5F5",
+    "pants": "#242832",
+    "pants_shadow": "#10151C",
+    "shoes": "#0D1015"
+  },
+  "features": {
+    "hair_style": "short",
+    "outfit": "suit",
+    "sleeves": "long",
+    "expression": "serious",
+    "eyewear": "none",
+    "hood": false,
+    "pants_style": "trousers",
+    "shoes_style": "sneakers",
+    "pattern": "none"
+  }
+}

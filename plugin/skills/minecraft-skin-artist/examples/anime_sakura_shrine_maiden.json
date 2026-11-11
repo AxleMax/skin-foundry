@@ -1,0 +1,64 @@
+{
+  "name": "Sakura Shrine Maiden",
+  "model": "alex",
+  "size": 64,
+  "layer_mode": "double",
+  "style": "modern_jp_anime_chibi",
+  "palette": {
+    "skin": "#F1C7BF",
+    "skin_shadow": "#D5A3AB",
+    "hair": "#423254",
+    "hair_shadow": "#251D3C",
+    "hair_highlight": "#77668E",
+    "streak": "#53DFD1",
+    "streak_shadow": "#329FAF",
+    "eye_left": "#3CBFCA",
+    "eye_right": "#AA81E5",
+    "eye_light": "#E2F4F3",
+    "eye_white": "#FFF9FA",
+    "eyes": "#3CBFCA",
+    "lash": "#332640",
+    "brows": "#332640",
+    "mouth": "#B7788E",
+    "blush": "#E8A5B4",
+    "hairpin": "#F8D385",
+    "top": "#AD345B",
+    "top_shadow": "#7B294D",
+    "top_highlight": "#DC7092",
+    "trim": "#E78DAD",
+    "pants": "#B7375A",
+    "pants_shadow": "#962F57",
+    "shoes": "#402A40",
+    "shoes_highlight": "#866070",
+    "accent": "#FCE1E7",
+    "fabric_light": "#FFF0EC",
+    "fabric_shadow": "#E2BDC4",
+    "strap": "#8F2A53",
+    "gold": "#EDC47E"
+  },
+  "features": {
+    "hair_style": "long",
+    "outfit": "shirt",
+    "theme": "shrine",
+    "sleeves": "long",
+    "expression": "cute",
+    "eyewear": "none",
+    "hood": false,
+    "pants_style": "cargo",
+    "shoes_style": "boots",
+    "pattern": "none"
+  },
+  "reference_interpretation": {
+    "reference": "user-provided anime girl with dark indigo loosely tied hair, violet-blue highlights, heterochromatic eyes, oversized lavender/grey cyber streetwear, earrings and straps",
+    "fixed_identity": [
+      "indigo wavy hair",
+      "turquoise streak",
+      "heterochromatic cyan and lavender eyes",
+      "small gold star hairclip"
+    ],
+    "inferred_unseen_regions": "coherent matching back, shoes and side details; not a factual claim about the reference"
+  },
+  "art_constraints": {
+    "color_budget": 36
+  }
+}

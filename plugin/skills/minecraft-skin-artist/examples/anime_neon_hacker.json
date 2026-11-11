@@ -1,0 +1,64 @@
+{
+  "name": "Neon Hacker",
+  "model": "alex",
+  "size": 64,
+  "layer_mode": "double",
+  "style": "modern_jp_anime_chibi",
+  "palette": {
+    "skin": "#F1C7BF",
+    "skin_shadow": "#D5A3AB",
+    "hair": "#423254",
+    "hair_shadow": "#251D3C",
+    "hair_highlight": "#77668E",
+    "streak": "#53DFD1",
+    "streak_shadow": "#329FAF",
+    "eye_left": "#3CBFCA",
+    "eye_right": "#AA81E5",
+    "eye_light": "#E2F4F3",
+    "eye_white": "#FFF9FA",
+    "eyes": "#3CBFCA",
+    "lash": "#332640",
+    "brows": "#332640",
+    "mouth": "#B7788E",
+    "blush": "#E8A5B4",
+    "hairpin": "#F8D385",
+    "top": "#29243C",
+    "top_shadow": "#191729",
+    "top_highlight": "#605178",
+    "trim": "#67D3D1",
+    "pants": "#322D43",
+    "pants_shadow": "#211B37",
+    "shoes": "#171628",
+    "shoes_highlight": "#6F6685",
+    "accent": "#AF86E9",
+    "fabric_light": "#DEDAE6",
+    "fabric_shadow": "#AAA3BF",
+    "strap": "#29243C",
+    "gold": "#E6BC7B"
+  },
+  "features": {
+    "hair_style": "long",
+    "outfit": "jacket",
+    "theme": "techwear",
+    "sleeves": "long",
+    "expression": "cute",
+    "eyewear": "none",
+    "hood": true,
+    "pants_style": "cargo",
+    "shoes_style": "boots",
+    "pattern": "none"
+  },
+  "reference_interpretation": {
+    "reference": "user-provided anime girl with dark indigo loosely tied hair, violet-blue highlights, heterochromatic eyes, oversized lavender/grey cyber streetwear, earrings and straps",
+    "fixed_identity": [
+      "indigo wavy hair",
+      "turquoise streak",
+      "heterochromatic cyan and lavender eyes",
+      "small gold star hairclip"
+    ],
+    "inferred_unseen_regions": "coherent matching back, shoes and side details; not a factual claim about the reference"
+  },
+  "art_constraints": {
+    "color_budget": 36
+  }
+}
