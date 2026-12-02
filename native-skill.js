@@ -1,6 +1,7 @@
 import {normalizeBaseURL} from './api.js';
 
 const imageEndpoints = new Set(['image-generation', 'image-edit', 'image-edits']);
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function isImageModelId(id) {
   return /^(?:gpt-image-|chatgpt-image-|dall-e-)/i.test(id);
@@ -26,36 +27,35 @@ export async function listDesignModels({base, key, signal}) {
   return [...ids].sort((a,b) => a.localeCompare(b));
 }
 
-export async function planSkin({config, description, model, current, reference, signal}) {
+export async function planSkin({config, description, model, current, signal}) {
   const schema = await fetch('./skill-runtime.json', {signal});
   if (!schema.ok) throw new Error('角色设计规范加载失败。');
   const instructions = (await schema.json())['references/design_schema.md'];
   const context = current ? {character:current.character, history:current.prompts, design:current.operation?.design} : {};
-  const content = [{type:'text', text:JSON.stringify({description,model,context})}];
-  if (current) content.push({type:'image_url', image_url:{url:current.png}});
-  if (reference) content.push({type:'image_url', image_url:{url:reference}});
   const response = await fetch(normalizeBaseURL(config.base) + '/chat/completions', {
     method:'POST', signal, credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
     headers:{Authorization:'Bearer ' + config.key, 'Content-Type':'application/json'},
-    body:JSON.stringify({model:config.planner, messages:[
-      {role:'system', content:'Interpret the brief and any supplied images into exactly one Minecraft design JSON object. Choose an appropriate name, style, theme, features and a complete coherent palette of opaque #RRGGBB colors. Use the selected arm model and double layers. Treat the schema examples as illustrations, choose colors to match this character. No markdown.\n' + instructions},
-      {role:'user', content:content.length === 1 ? content[0].text : content},
+    body:JSON.stringify({model:config.model, messages:[
+      {role:'system', content:'Interpret the brief into exactly one Minecraft design JSON object. Choose a name, style, theme, features and coherent opaque #RRGGBB palette. Include an appearance string (at most 1000 characters) for the image model describing distinctive details and their placement. The image model draws torso, arms and legs; the local Skill keeps the head and draws the outer layer, so describe shared colors and aligned boundaries. Use the selected arm model and double layers. No markdown.\n' + instructions},
+      {role:'user', content:JSON.stringify({description,model,context})},
     ]}),
   });
   if (!response.ok) {
-    const guidance = content.length > 1 ? '请检查模型是否支持对话和图片输入。' : '请检查模型是否支持 Chat Completions，以及令牌是否有对话权限。';
-    throw new Error(`角色设计 API 返回 HTTP ${response.status}。${guidance}`);
+    throw new Error(`文本 API 返回 HTTP ${response.status}。请检查文本地址、模型及令牌权限。`);
   }
   const reply = (await response.json()).choices?.[0]?.message?.content;
   if (typeof reply !== 'string' || reply.length > 32768) throw new Error('设计模型未返回有效的角色设计。');
-  const design = JSON.parse(reply.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''));
+  let design;
+  try { design = JSON.parse(reply.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'')); }
+  catch { throw new Error('文本模型没有返回可读取的角色设计 JSON。'); }
   if (!design || !['modern_jp_anime_chibi','anime_chibi','pixel_clean'].includes(design.style) ||
-      !design.features || typeof design.features !== 'object' || Array.isArray(design.features) ||
-      !design.palette || !Object.keys(design.palette).length ||
+      !isRecord(design.features) || !isRecord(design.palette) || !Object.keys(design.palette).length ||
       !Object.values(design.palette).every(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color))) {
     throw new Error('角色设计缺少有效风格、服装特征或六位色值。');
   }
-  return {...design, model, size:64, layer_mode:'double'};
+  const {name, style, palette, features, art_constraints, appearance} = design;
+  return {name, style, palette, features, art_constraints, model, size:64, layer_mode:'double',
+    appearance:typeof appearance === 'string' ? appearance.slice(0,1000) : ''};
 }
 
 export function renderSkill(design, signal) {

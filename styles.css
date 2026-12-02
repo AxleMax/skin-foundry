@@ -23,7 +23,11 @@
 @media(max-width:1000px){.new-character{width:auto;min-height:32px;padding:5px 12px;margin:0 0 0 12px}.preview-empty{padding:24px}}
 @media(max-width:730px){.new-character{margin:12px 0 0;width:100%}.filter-row{float:none;padding:10px 0 0}.preview-empty h3{font-size:20px}}
 
-#settings-form #api-engine,#settings-form #api-planner,#settings-form #api-model{display:block;width:100%}#planner-fields>label,#image-fields>label{display:block;margin:15px 0 6px;font-weight:650}
+#settings-form #api-engine{display:block;width:100%}
+.api-fields{min-width:0;margin:16px 0 0;padding:12px;border:1px solid var(--line);border-radius:6px}
+.api-fields legend{padding:0 5px;font-size:12px;font-weight:650}
+.api-fields>label{display:block;margin:10px 0 5px;font-size:11px;font-weight:650}
+.api-fields>p{font-size:11px;color:var(--muted)}
 .planner-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
 #load-models{font-size:12px;white-space:nowrap}
 #api-model-list{margin-top:8px}

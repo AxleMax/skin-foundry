@@ -15,7 +15,10 @@ const PRESETS = [
   { id:'anime_gothic_duchess', name:'暮夜公爵', en:'MIDNIGHT GOTHIC', category:'fantasy', colors:['#302838','#9d668f','#e2d6ad'], description:'靛紫长发、青色挑染和金色星星发夹，黑紫色哥特服装，浅色花边、束腰和金属饰物。' },
   { id:'silver_hair_hoodie', name:'银发休息日', en:'OFF-DUTY SILVER', category:'urban', colors:['#dce5f1','#20242f','#76b3e6'], description:'银白色短发、蓝色眼睛、深蓝灰色宽松连帽卫衣、深色长裤和运动鞋，干净的像素风。' },
 ];
-const state = { config:{engine:'native',planner:'',base:'',key:'',model:'gpt-image-1',mode:'edit',responseFormat:'auto'}, versions:[], current:null, image:null, reference:null, viewer:null, view:'3d', busy:false, controller:null, selectToken:0, contract:null, pending:null };
+function defaultConfig() {
+  return {engine:'images',base:'',key:'',model:'',mode:'edit',responseFormat:'auto',text:{base:'',key:'',model:''}};
+}
+const state = { config:defaultConfig(), versions:[], current:null, image:null, reference:null, viewer:null, view:'3d', busy:false, controller:null, selectToken:0, contract:null, pending:null };
 let toastTimer;
 function toast(text) { $('#toast').textContent = text; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 4500); }
 function text(tag, value, className) { const el = document.createElement(tag); el.textContent = value; if (className) el.className = className; return el; }
@@ -292,7 +295,29 @@ async function acceptCandidate() {
 }
 function updateConfigStatus(verified=false) { $('#api-status').textContent = state.config.key ? verified ? 'API 已响应' : 'API 已配置' : '连接创作 API'; $('.status-dot').classList.toggle('connected',!!state.config.key); }
 function loadConfig() {
-  try { const saved = JSON.parse(localStorage.getItem('skin-foundry-connection') || 'null'); if (saved) { state.config.engine=saved.engine==='images'?'images':'native'; state.config.planner=typeof saved.planner==='string'?saved.planner:''; state.config.base = normalizeBaseURL(saved.base); state.config.model = typeof saved.model === 'string' ? saved.model.slice(0,160) : 'gpt-image-1'; state.config.mode = saved.mode === 'generate' ? 'generate' : 'edit'; state.config.responseFormat = saved.responseFormat === 'b64_json' ? 'b64_json' : 'auto'; $('#remember-config').checked = true; } } catch { /* Storage can be absent or denied; memory-only works. */ }
+  try {
+    const saved = JSON.parse(localStorage.getItem('skin-foundry-connection') || 'null');
+    if (!saved) return;
+    const config = defaultConfig();
+    config.base = normalizeBaseURL(saved.base);
+    config.model = typeof saved.model === 'string' ? saved.model.slice(0,160) : '';
+    config.mode = saved.mode === 'generate' ? 'generate' : 'edit';
+    config.responseFormat = saved.responseFormat === 'b64_json' ? 'b64_json' : 'auto';
+    if (typeof saved.text?.base === 'string' && typeof saved.text?.model === 'string') {
+      config.text.base = saved.text.base ? normalizeBaseURL(saved.text.base) : '';
+      config.text.model = saved.text.model.slice(0,160);
+      if (saved.engine === 'skill' && config.text.base && config.text.model) config.engine = 'skill';
+    } else if (saved.engine === 'native' && typeof saved.planner === 'string' && saved.planner) {
+      if (isImageModelId(saved.planner)) {
+        if (!config.model || config.model === 'gpt-image-1') config.model = saved.planner.slice(0,160);
+      } else {
+        config.text.base = config.base;
+        config.text.model = saved.planner.slice(0,160);
+      }
+    }
+    state.config = config;
+    $('#remember-config').checked = true;
+  } catch { /* Storage can be absent or denied; memory-only works. */ }
 }
 const imageModelGuidance = '角色设计需要对话模型。请从列表选择，或输入服务商开通的 Chat Completions 模型名。';
 let modelListRequest;
@@ -309,15 +334,15 @@ function resetModelList() {
 async function loadDesignModelList() {
   resetModelList();
   const status = $('#model-list-status');
-  const key = $('#api-key').value.trim();
-  if (!key) { status.textContent = '请先填写 API Key。'; return; }
+  const key = $('#api-text-key').value.trim();
+  if (!key) { status.textContent = '请先填写文本 API Key。'; return; }
   const controller = new AbortController();
   modelListRequest = controller;
   $('#load-models').disabled = true;
   $('#settings-error').hidden = true;
   status.textContent = '正在读取模型…';
   try {
-    const ids = await listDesignModels({base:$('#api-base').value, key,
+    const ids = await listDesignModels({base:$('#api-text-base').value, key,
       signal:AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])});
     if (modelListRequest !== controller) return;
     if (!ids.length) {
@@ -330,7 +355,7 @@ async function loadDesignModelList() {
     select.replaceChildren(new Option('从服务商列表选择', ''), ...ids.map(id => new Option(id, id)));
     select.value = ids.includes(input.value.trim()) ? input.value.trim() : '';
     select.hidden = false;
-    status.textContent = '请选择令牌可用的对话模型。附参考图时需支持图片输入。';
+    status.textContent = '请选择文本令牌可用的对话模型。';
   } catch (error) {
     if (modelListRequest !== controller) return;
     status.textContent = ['TypeError','TimeoutError'].includes(error.name)
@@ -346,19 +371,23 @@ async function loadDesignModelList() {
 
 function updateEngineSettings() {
   resetModelList();
-  const native = $('#api-engine').value === 'native';
-  $('#planner-fields').hidden = !native;
-  $('#image-fields').hidden = native;
-  $('#api-planner').required = native;
-  $('#api-model').required = !native;
+  const skill = $('#api-engine').value === 'skill';
+  $('#planner-fields').hidden = !skill;
+  for (const id of ['api-text-base','api-text-key','api-planner']) {
+    $(`#${id}`).required = skill;
+    $(`#${id}`).disabled = !skill;
+  }
+  $('#settings-error').hidden = true;
 }
 function openSettings() {
   $('#api-engine').value = state.config.engine;
-  $('#api-planner').value = state.config.planner;
+  $('#api-planner').value = state.config.text.model;
+  $('#api-text-base').value = state.config.text.base;
+  $('#api-text-key').value = state.config.text.key;
   updateEngineSettings();
   for (const field of ['base','key','model','mode']) $(`#api-${field}`).value = state.config[field];
   $('#api-format').value = state.config.responseFormat;
-  const wrongModel = state.config.engine === 'native' && isImageModelId(state.config.planner);
+  const wrongModel = state.config.engine === 'skill' && isImageModelId(state.config.text.model);
   $('#settings-error').textContent = wrongModel ? imageModelGuidance : '';
   $('#settings-error').hidden = !wrongModel;
   showDialog('#settings-dialog');
@@ -367,12 +396,17 @@ function saveConfig(event) {
   event.preventDefault();
   try {
     const base = normalizeBaseURL($('#api-base').value);
-    const config = {engine:$('#api-engine').value,planner:$('#api-planner').value.trim(),base,key:$('#api-key').value.trim(),model:$('#api-model').value.trim(),mode:$('#api-mode').value,responseFormat:$('#api-format').value};
-    if (!config.key || !(config.engine==='native'?config.planner:config.model)) throw new Error('Key 和模型名称不能为空。');
-    if (config.engine === 'native' && isImageModelId(config.planner)) throw new Error(imageModelGuidance);
+    const config = {engine:$('#api-engine').value,base,key:$('#api-key').value.trim(),model:$('#api-model').value.trim(),mode:$('#api-mode').value,responseFormat:$('#api-format').value,text:state.config.text};
+    if (!config.key || !config.model) throw new Error('请输入图片 API Key 和图片模型。');
+    if (config.engine === 'skill') {
+      config.text = {base:normalizeBaseURL($('#api-text-base').value),key:$('#api-text-key').value.trim(),model:$('#api-planner').value.trim()};
+      if (!config.text.key || !config.text.model) throw new Error('请输入文本 API Key 和对话模型。');
+      if (isImageModelId(config.text.model)) throw new Error(imageModelGuidance);
+    }
     state.config = config;
-    const {key,...safe} = state.config;
-    try { if ($('#remember-config').checked) localStorage.setItem('skin-foundry-connection',JSON.stringify(safe)); else localStorage.removeItem('skin-foundry-connection'); } catch { toast('浏览器不允许保存偏好；设置仍在本次页面内有效。'); }
+    const preferences = {engine:config.engine,base:config.base,model:config.model,mode:config.mode,
+      responseFormat:config.responseFormat,text:{base:config.text.base,model:config.text.model}};
+    try { if ($('#remember-config').checked) localStorage.setItem('skin-foundry-connection',JSON.stringify(preferences)); else localStorage.removeItem('skin-foundry-connection'); } catch { toast('浏览器不允许保存偏好；设置仍在本次页面内有效。'); }
     $('#settings-dialog').close(); $('#api-key').value = ''; updateConfigStatus();
     toast('设置已保存。点一次「生成」即可创作皮肤。');
   } catch (error) { $('#settings-error').textContent = error.message; $('#settings-error').hidden = false; }
@@ -393,9 +427,10 @@ async function generate(event) {
   const character=current?state.contract.assert(current.character):createCharacter({name:[...description.replace(/\s+/g,' ')].slice(0,18).join(''),model,brief:description});
   const options=patchOptions(character,true);
   if(current && !buildEditMask(options).some(Boolean)) {message('error','没有可修改的像素。请在「档案与范围」中选择部位，并检查是否被硬锁定；尚未调用 API。',{label:'修改编辑范围',run:openCharacter});return;}
-  const native = state.config.engine === 'native';
-  if (!state.config.key || (native && (!state.config.planner || isImageModelId(state.config.planner)))) { openSettings(); return; }
-  if (!native && state.reference && state.config.mode === 'generate') { message('error','参考图需要图片编辑接口。请在 API 设置中启用「文生图 + 图片编辑」，或先移除参考图。',{label:'打开 API 设置',run:openSettings}); return; }
+  const config = state.config;
+  const skill = config.engine === 'skill';
+  if (!config.key || (skill && (!config.text.key || !config.text.model || isImageModelId(config.text.model)))) { openSettings(); return; }
+  if (state.reference && config.mode === 'generate') { message('error','参考图需要图片编辑接口。请在 API 设置中启用「文生图 + 图片编辑」，或先移除参考图。',{label:'打开 API 设置',run:openSettings}); return; }
   state.selectToken++;
   const previous = current?.prompts || [];
   const before=current?pixelsOf(state.image):null;
@@ -403,47 +438,56 @@ async function generate(event) {
   const hasReference = !!state.reference;
   const controller = new AbortController(); state.controller = controller;
   let timedOut = false;
-  const timeout = setTimeout(() => { timedOut=true; controller.abort(); },180000);
-  setBusy(true); $('#busy-label').textContent = native ? '正在设计角色配色与服装…' : '正在绘制分面纹理…';
+  const timeout = setTimeout(() => { timedOut=true; controller.abort(); },skill ? 240000 : 180000);
+  setBusy(true); $('#busy-label').textContent = skill ? '文本模型正在整理角色设计…' : '图片模型正在绘制分面纹理…';
   message('user',description + (hasReference ? '\n[已附角色参考图]' : '') + (current?`\n[局部修改：${scopeDescription({...character,locks:{...character.locks,outerLayer:true}})}]`:'\n[新建角色]'));
   try {
-    let canvas, design;
-    if (native) {
-      design = await planSkin({config:state.config, description, model, current,
-        reference:hasReference ? $('#reference-thumb').src : null, signal:controller.signal});
-      $('#busy-label').textContent = '正在绘制双层皮肤并校验…';
-      const atlas = await renderSkill(design, controller.signal);
-      const image = await loadImage(atlas);
-      checkAtlas(image, model);
-      canvas = canvasOf(image);
-      if (!current && typeof design.name === 'string' && design.name.trim()) character.name = [...design.name.trim()].slice(0,80).join('');
-    } else {
-      const images = [];
-      if (current && state.config.mode === 'edit') images.push(await blobOf(createFaceSheet(sourceImage,current.model)));
-      if (state.reference) images.push(state.reference.blob);
-      const prompt = buildPrompt({description,model,history:previous,hasReference,editing:!!current && images.length>0,character:current?character:null,protectedEdit:!!current});
-      const result = await requestImage({config:{...state.config},prompt,images,signal:controller.signal});
-      controller.signal.throwIfAborted(); updateConfigStatus(true);
-      $('#busy-label').textContent = '正在合成允许修改的部位并校验保护区…';
-      const image = await loadImage(result); controller.signal.throwIfAborted();
-      const assembled = assembleFaceSheet(image,model);
-      canvas = assembled.canvas;
-      if (!assembled.validation.ok) throw new Error('UV 校验失败，本次结果不会作为可用皮肤交付。');
+    const {signal} = controller;
+    let design = null, skillAtlas = null;
+    if (skill) {
+      design = await planSkin({config:config.text, description, model, current, signal});
+      if (!current) {
+        $('#busy-label').textContent = 'Skill 正在绘制头部和外层…';
+        skillAtlas = await loadImage(await renderSkill(design, signal));
+        if (!checkAtlas(skillAtlas,model).outerPixels) throw new Error('Skill 未生成有效的外层纹理。');
+        if (typeof design.name === 'string' && design.name.trim()) character.name = [...design.name.trim()].slice(0,80).join('');
+      }
+    }
+    const images = [];
+    if (current && config.mode === 'edit') images.push(await blobOf(createFaceSheet(sourceImage,current.model)));
+    if (state.reference) images.push(state.reference.blob);
+    signal.throwIfAborted();
+    $('#busy-label').textContent = '图片模型正在绘制分面纹理…';
+    const prompt = buildPrompt({description,model,history:previous,hasReference,editing:!!current && images.length>0,
+      character:current?character:null,protectedEdit:!!current,design});
+    const result = await requestImage({config,prompt,images,signal});
+    signal.throwIfAborted();
+    $('#busy-label').textContent = '正在合成皮肤并校验…';
+    const image = await loadImage(result);
+    signal.throwIfAborted();
+    const {canvas, validation} = assembleFaceSheet(image,model);
+    if (!validation.ok) throw new Error('UV 校验失败，本次结果不会作为可用皮肤交付。');
+    let finalCanvas = canvas;
+    if (skillAtlas) {
+      const {data} = applyPixelPatch({before:pixelsOf(skillAtlas),candidate:pixelsOf(canvas),model,
+        parts:Object.keys(PART_LABELS),lockedParts:['head'],preserveOuter:true});
+      finalCanvas = canvasFromPixels(data);
     }
     controller.signal.throwIfAborted(); updateConfigStatus(true);
-    let png=canvas.toDataURL('image/png'),report=null;
+    let png=finalCanvas.toDataURL('image/png'),report=null;
     if(current) {
       const merged=applyPixelPatch({before,candidate:pixelsOf(canvas),...options});
       if(!merged.report.changedPixels) {message('assistant','服务商已返回结果，但允许修改的区域没有像素变化。未创建新版本，原图与档案保持不变；本次 API 请求仍可能计费。');return;}
       ({png,report}=await serializeProtected(before,merged.data,options));
     }
     const candidateImage=await loadImage(png);controller.signal.throwIfAborted();
-    const version = makeVersion({name:character.name,model,png,source:'ai',character,parentId:current?.id || null,prompts:[...previous,description].slice(-12),operation:{kind:current?'ai-patch':'ai-create',description,...(design?{design,renderer:'minecraft-skin-artist'}:{}),parts:current?options.parts:Object.keys(PART_LABELS),preserveOuter:!!current},preservation:report});
-    message('assistant',`候选结果已准备，尚未覆盖当前版本。${current?'锁定区域、未选部位与原外层已在本地逐像素保留。':'这是新角色，未继承旧皮肤的身份像素。'}${current && !native && state.config.mode==='generate'?'\n服务商仅支持文生图，未接收旧纹理；局部接缝可能不一致，但保护区仍直接复制原像素。':''}\n请比较正背面，再决定采用或放弃。`);
+    const version = makeVersion({name:character.name,model,png,source:'ai',character,parentId:current?.id || null,prompts:[...previous,description].slice(-12),operation:{kind:current?'ai-patch':'ai-create',description,...(design?{design,renderer:'images-with-skill'}:{}),parts:current?options.parts:Object.keys(PART_LABELS),preserveOuter:!!current},preservation:report});
+    const summary = current ? '已保留锁定区域、未选部位与原外层。' : skillAtlas ? '头部和外层来自 Skill，躯干与四肢基础层来自图片模型。' : '已完成基础层绘制。';
+    message('assistant',`候选结果已准备。${summary}${current && config.mode==='generate'?'\n原图未发送给图片模型，请检查修改区域的接缝。':''}\n请比较正背面，再决定采用或放弃。`);
     showCandidate(version,candidateImage,description);
   } catch (error) {
-    if (controller.signal.aborted) message('assistant',timedOut ? '等待超过 3 分钟，已停止等待。服务商可能仍在处理并计费，请先检查服务商记录后再决定是否重试。' : '已取消本地等待，保留原有皮肤。服务商可能仍在处理并计费。');
-    else { const safe = error instanceof TypeError && /fetch|network/i.test(error.message) ? '无法连接 API 或下载图片。请检查网络、HTTPS 和服务商 CORS；返回 URL 的图片地址也必须允许跨域。可尝试 b64_json。' : String(error.message || '生成失败。').replaceAll(state.config.key,'[密钥已隐藏]'); message('error',safe+'\n原有皮肤没有被覆盖。',{label:'填回这条描述',run:() => { $('#prompt-input').value=description; updatePromptCount(); $('#prompt-input').focus(); }}); }
+    if (controller.signal.aborted) message('assistant',timedOut ? '生成超时，已停止等待。请先检查服务商记录后再决定是否重试。' : '已取消本地等待，保留原有皮肤。服务商可能仍在处理并计费。');
+    else { let safe = error instanceof TypeError && /fetch|network/i.test(error.message) ? '无法连接 API 或下载图片。请检查网络、HTTPS 和服务商 CORS。' : String(error.message || '生成失败。'); for (const key of [config.key,config.text.key]) if (key) safe = safe.replaceAll(key,'[密钥已隐藏]'); message('error',safe+'\n原有皮肤没有被覆盖。',{label:'填回这条描述',run:() => { $('#prompt-input').value=description; updatePromptCount(); $('#prompt-input').focus(); }}); }
   } finally { clearTimeout(timeout); state.controller=null; setBusy(false); }
 }
 function updatePromptCount() { $('#prompt-count').textContent = `${$('#prompt-input').value.length} / 1800`; }
@@ -480,7 +524,7 @@ async function importProject(file) {
 function bindEvents() {
   $('#api-engine').addEventListener('change',updateEngineSettings);
   $('#load-models').addEventListener('click',loadDesignModelList);
-  for (const id of ['api-base','api-key']) $(`#${id}`).addEventListener('input',resetModelList);
+  for (const id of ['api-text-base','api-text-key']) $(`#${id}`).addEventListener('input',resetModelList);
   $('#api-model-list').addEventListener('change',event=>{
     if (event.target.value) $('#api-planner').value = event.target.value;
     $('#settings-error').hidden = true;
@@ -501,9 +545,9 @@ function bindEvents() {
   $('#discard-candidate').addEventListener('click',()=>$('#candidate-dialog').close());
   $('#candidate-dialog').addEventListener('close',()=>{if(state.pending){state.pending=null;message('assistant','已放弃候选结果，当前皮肤与角色档案未改变。描述仍在输入框中，可以调整后重试。');}});
   $('#api-button').addEventListener('click',openSettings); $('#settings-form').addEventListener('submit',saveConfig);
-  $('#clear-config').addEventListener('click',() => { state.config={engine:'native',planner:'',base:'',key:'',model:'gpt-image-1',mode:'edit',responseFormat:'auto'}; try { localStorage.removeItem('skin-foundry-connection'); } catch {} $('#remember-config').checked=false; updateConfigStatus(); openSettings(); toast('密钥和已保存的连接偏好已清除。'); });
+  $('#clear-config').addEventListener('click',() => { state.config=defaultConfig(); try { localStorage.removeItem('skin-foundry-connection'); } catch {} $('#remember-config').checked=false; updateConfigStatus(); openSettings(); toast('密钥和已保存的连接偏好已清除。'); });
   $$('.close-dialog').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
-  $('#settings-dialog').addEventListener('close',()=>{ $('#api-key').value=''; resetModelList(); });
+  $('#settings-dialog').addEventListener('close',()=>{ $('#api-key').value=''; $('#api-text-key').value=''; resetModelList(); });
   for (const id of ['help-button','validation-details','import-help']) $(`#${id}`).addEventListener('click',()=>showDialog('#help-dialog'));
   $('#open-collection').addEventListener('click',()=>$('#collection').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
   $$('.filter').forEach(button=>button.addEventListener('click',()=>{ $$('.filter').forEach(item=>{item.classList.toggle('active',item===button);item.setAttribute('aria-pressed',String(item===button));}); $$('.preset-card').forEach(card=>{card.hidden=button.dataset.filter!=='all' && card.dataset.category!==button.dataset.filter;}); }));
@@ -522,7 +566,7 @@ function bindEvents() {
   $('#export-project').addEventListener('click',()=>exportProject().catch(error=>toast(error.message)));
   $('#import-project').addEventListener('change',event=>{importProject(event.target.files[0]).catch(error=>toast(error instanceof SyntaxError?'作品 JSON 无法解析。':error.message));event.target.value='';});
   document.addEventListener('visibilitychange',()=>{if(state.viewer)state.viewer.renderPaused=document.hidden;});
-  window.addEventListener('pagehide',()=>{state.controller?.abort();state.config.key='';});
+  window.addEventListener('pagehide',()=>{state.controller?.abort();modelListRequest?.abort();state.config.key='';state.config.text.key='';});
 }
 async function start() {
   const response=await fetch('./contracts/character.schema.json');
