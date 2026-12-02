@@ -1,3 +1,4 @@
+import {decodeSkinPNG, encodeSkinPNG, pngBytes} from './skin-png.js';
 import {isImageModelId, listDesignModels, planSkin, renderSkill} from './native-skill.js';
 import { getUV, loadImage, validatePixels, assembleFaceSheet, createFaceSheet, renderFlat } from './skin-engine.js';
 import { normalizeBaseURL, buildPrompt, requestImage } from './api.js';
@@ -18,17 +19,20 @@ const PRESETS = [
 function defaultConfig() {
   return {engine:'images',base:'',key:'',model:'',mode:'edit',responseFormat:'auto',text:{base:'',key:'',model:''}};
 }
-const state = { config:defaultConfig(), versions:[], current:null, image:null, reference:null, viewer:null, view:'3d', busy:false, controller:null, selectToken:0, contract:null, pending:null };
+const state = { config:defaultConfig(), versions:[], current:null, image:null, pixels:null, reference:null, viewer:null, view:'3d', busy:false, controller:null, selectToken:0, contract:null, pending:null };
 let toastTimer;
 function toast(text) { $('#toast').textContent = text; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 4500); }
 function text(tag, value, className) { const el = document.createElement(tag); el.textContent = value; if (className) el.className = className; return el; }
 function showDialog(id) { const dialog = $(id); if (!dialog.open) dialog.showModal(); }
 function canvasOf(image) { const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth || image.width; canvas.height = image.naturalHeight || image.height; canvas.getContext('2d').drawImage(image,0,0); return canvas; }
 function blobOf(canvas) { return new Promise((resolve,reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法导出 PNG。')), 'image/png')); }
-function checkAtlas(image, model) { const canvas = canvasOf(image); if (canvas.width !== 64 || canvas.height !== 64) throw new Error('本站的游戏输出必须是原生 64×64 PNG。'); const result = validatePixels(canvas.getContext('2d').getImageData(0,0,64,64).data,64,64,model); if (!result.ok) throw new Error(`皮肤结构不合格：${result.errors.join(' ')}`); return result; }
+function checkAtlas(pixels, model) {
+  const result = validatePixels(pixels,64,64,model);
+  if (!result.ok) throw new Error(`皮肤结构不合格：${result.errors.join(' ')}`);
+  return result;
+}
 function download(blob, filename) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); }
 function pixelsOf(image) { return canvasOf(image).getContext('2d').getImageData(0,0,64,64).data; }
-function canvasFromPixels(data) { const canvas=document.createElement('canvas'); canvas.width=canvas.height=64; canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data),64,64),0,0); return canvas; }
 function patchOptions(character, ai=false) { return {model:character.model,parts:[...character.edit.parts],lockedParts:[...character.locks.parts],preserveOuter:ai || character.locks.outerLayer}; }
 function currentName() { return (state.current?.name || 'skin').replace(/[<>:"/\\|?*\x00-\x1f]/g,'').slice(0,48); }
 function message(role, value, action) {
@@ -62,10 +66,11 @@ async function displayVersion(version, { syncModel=true, token=++state.selectTok
   state.contract.assert(version.character);
   if (version.character.model!==version.model || version.character.name!==version.name) throw new Error('版本与角色档案不一致。');
   const image = await loadImage(version.png);
-  const validation = checkAtlas(image,version.model);
+  const pixels = decodeSkinPNG(pngBytes(version.png));
+  const validation = checkAtlas(pixels,version.model);
   if (token !== state.selectToken) return false;
   if (!state.current) $('#continue-edit').checked = true;
-  state.current = version; state.image = image;
+  state.current = version; state.image = image; state.pixels = pixels;
   $('#skin-title').textContent = version.name;
   const sourceLabels={preset:'选用示例',import:'导入作品',local:'本地编辑',profile:'档案更新',ai:'AI 创作'};
   $('#skin-subtitle').textContent = `${validation.outerPixels ? '双层纹理' : '单层纹理'} · ${version.operation?.description || '请检查接缝与还原度'}`;
@@ -107,7 +112,7 @@ function setView(view) {
 function startNewCharacter() {
   if (state.busy || state.pending) return;
   state.selectToken++;
-  state.current = null; state.image = null;
+  state.current = null; state.image = null; state.pixels = null;
   if (state.viewer) { state.viewer.autoRotate = false; state.viewer.animation = null; }
   $('#rotate-button').setAttribute('aria-pressed','false');
   $('#walk-button').setAttribute('aria-pressed','false');
@@ -124,12 +129,13 @@ function startNewCharacter() {
   $$('.preset-card').forEach(card => { card.classList.remove('selected'); card.setAttribute('aria-pressed','false'); card.querySelector('.selected-mark').hidden = true; });
   setView('3d'); renderHistory(); renderConsistency(); updateGenerationMode();
 }
-function makeVersion({ name, model, png, source, prompts=[], presetId, character, parentId=null, operation, preservation=null, visual='pending' }) {
+function makeVersion({ name, model, png, source, prompts=[], presetId, character, design, parentId=null, operation, preservation=null, visual='pending' }) {
   character=state.contract.assert(character || createCharacter({name,model,brief:prompts[0] || ''}));
-  return { id:crypto.randomUUID(),name:character.name,model:character.model,png,source,prompts:[...prompts],presetId,created:new Date().toISOString(),character,parentId,operation:structuredClone(operation || {kind:source,description:''}),verification:{preservation:preservation?structuredClone(preservation):null,visual} };
+  return { id:crypto.randomUUID(),name:character.name,model:character.model,png,source,prompts:[...prompts],presetId,created:new Date().toISOString(),character,design:design && structuredClone(design),parentId,operation:structuredClone(operation || {kind:source,description:''}),verification:{preservation:preservation?structuredClone(preservation):null,visual} };
 }
 async function commitVersion(version) {
-  const image=await loadImage(version.png); checkAtlas(image,version.model); state.contract.assert(version.character);
+  checkAtlas(decodeSkinPNG(pngBytes(version.png)),version.model);
+  const image=await loadImage(version.png); state.contract.assert(version.character);
   version.thumb=renderFlat(image,version.model,'front',3).toDataURL();
   addVersion(version); await displayVersion(version);
 }
@@ -152,10 +158,15 @@ async function choosePreset(preset, announce=true) {
   const token = ++state.selectToken;
   let version = state.versions.find(item => item.presetId === preset.id && item.source === 'preset');
   if (!version) {
-    const image = await loadImage(`./assets/${preset.id}_64.png`); checkAtlas(image,'alex');
+    const response = await fetch(`./assets/${preset.id}_64.png`);
+    if (!response.ok) throw new Error('预设纹理加载失败。');
+    const pixels = decodeSkinPNG(new Uint8Array(await response.arrayBuffer()));
+    checkAtlas(pixels,'alex');
+    const png = encodeSkinPNG(pixels);
+    const image = await loadImage(png);
     if (token !== state.selectToken || state.busy) return;
     const character=createCharacter({name:preset.name,model:'alex',brief:preset.description,identity:preset.id==='silver_hair_hoodie'?'银白色短发、蓝色眼睛。':'靛紫色长发、青色挑染、青色与淡紫色异色瞳、金色星星发夹。',outfit:preset.description,provenance:'preset'});
-    version = makeVersion({name:preset.name,model:'alex',png:canvasOf(image).toDataURL('image/png'),source:'preset',presetId:preset.id,prompts:[preset.description],character,operation:{kind:'preset',description:'自研双层示例皮肤'}});
+    version = makeVersion({name:preset.name,model:'alex',png,source:'preset',presetId:preset.id,prompts:[preset.description],character,operation:{kind:'preset',description:'自研双层示例皮肤'}});
     version.thumb = renderFlat(image,'alex','front',3).toDataURL(); addVersion(version);
   }
   await displayVersion(version,{token});
@@ -194,7 +205,7 @@ function renderConsistency(validation) {
     for (const id of ['edit-character','local-edit-scope','source-color','target-color','apply-recolor','mark-reviewed']) $(`#${id}`).disabled=true;
     return;
   }
-  validation ||= checkAtlas(state.image,state.current.model);
+  validation ||= checkAtlas(state.pixels,state.current.model);
   const version=state.current, character=version.character, report=version.verification.preservation;
   $('#character-name').textContent=character.name;
   $('#character-lock-summary').textContent=`锁定：${character.locks.parts.map(part=>PART_LABELS[part]).join('、') || '无'} · ${character.locks.outerLayer?'外层保留':'本地可改外层'}`;
@@ -206,7 +217,7 @@ function renderConsistency(validation) {
   $('#mark-reviewed').disabled=state.busy || version.verification.visual==='user-confirmed';
   for(const id of ['edit-character','local-edit-scope']) $(`#${id}`).disabled=state.busy;
   const previous=$('#source-color').value;
-  const colors=extractColors({data:pixelsOf(state.image),...patchOptions(character)});
+  const colors=extractColors({data:state.pixels,...patchOptions(character)});
   $('#source-color').replaceChildren();
   colors.forEach(({hex,count})=>{const option=text('option',`${hex} · ${count} px`);option.value=hex;$('#source-color').append(option);});
   if(colors.some(color=>color.hex===previous)) $('#source-color').value=previous;
@@ -241,29 +252,21 @@ async function saveCharacter(event) {
     state.contract.assert(character);
     if(JSON.stringify(character)===JSON.stringify(parent.character)) {$('#character-dialog').close();toast('档案没有变化。');return;}
     setBusy(true);
-    const before=pixelsOf(state.image);const {report}=applyPixelPatch({before,candidate:before,...patchOptions(character)});
+    const before=state.pixels;const {report}=applyPixelPatch({before,candidate:before,...patchOptions(character)});
     await commitVersion(makeVersion({...parent,character,parentId:parent.id,source:'profile',presetId:undefined,operation:{kind:'profile',description:'更新角色档案与编辑约束（未重画）'},preservation:report,visual:parent.verification.visual}));
     $('#character-dialog').close();toast('档案与范围已保存为新版本；皮肤像素未变化。');
   } catch(error) {$('#profile-error').textContent=error.message;$('#profile-error').hidden=false;}
   finally{setBusy(false);}
-}
-async function serializeProtected(before,data,options) {
-  const png=canvasFromPixels(data).toDataURL('image/png');
-  const decoded=await loadImage(png);checkAtlas(decoded,options.model);
-  const actual=pixelsOf(decoded);
-  const merged=applyPixelPatch({before,candidate:actual,...options});
-  // Verify the encoded/decoded deliverable, not merely the pre-encoding buffer.
-  if(actual.some((value,index)=>value!==merged.data[index])) throw new Error('PNG 编码后保护区发生变化，已拒绝本次结果。');
-  return {png,report:merged.report};
 }
 async function applyLocalRecolor() {
   if(state.busy || !state.current) return;
   const parent=state.current, options=patchOptions(parent.character), from=$('#source-color').value, to=$('#target-color').value.toUpperCase();
   try {
     setBusy(true);$('#busy-label').textContent='正在应用局部改色与像素保护…';
-    const before=pixelsOf(state.image);const result=recolorPixels({before,...options,from,to});
+    const before=state.pixels;const result=recolorPixels({before,...options,from,to});
     if(!result.report.changedPixels) {$('#local-edit-feedback').textContent='没有像素发生变化：检查原色、目标色或锁定范围。未创建新版本。';toast('零像素变化，保留当前版本。');return;}
-    const {png,report}=await serializeProtected(before,result.data,options);
+    const png = encodeSkinPNG(result.data);
+    const {report} = result;
     const description=`${scopeDescription(parent.character)}：${from} → ${to}`;
     const version=makeVersion({...parent,png,source:'local',presetId:undefined,parentId:parent.id,prompts:[...parent.prompts,`本地精确改色：${description}`].slice(-12),operation:{kind:'recolor',description,from,to,parts:options.parts,preserveOuter:options.preserveOuter},preservation:report});
     await commitVersion(version);
@@ -436,7 +439,7 @@ async function generate(event) {
   if (state.reference && config.mode === 'generate') { message('error','参考图需要图片编辑接口。请在 API 设置中启用「文生图 + 图片编辑」，或先移除参考图。',{label:'打开 API 设置',run:openSettings}); return; }
   state.selectToken++;
   const previous = current?.prompts || [];
-  const before=current?pixelsOf(state.image):null;
+  const before=current?state.pixels:null;
   const sourceImage=state.image;
   const hasReference = !!state.reference;
   const controller = new AbortController(); state.controller = controller;
@@ -446,13 +449,15 @@ async function generate(event) {
   message('user',description + (hasReference ? '\n[已附角色参考图]' : '') + (current?`\n[局部修改：${scopeDescription({...character,locks:{...character.locks,outerLayer:true}})}]`:'\n[新建角色]'));
   try {
     const {signal} = controller;
-    let design = null, skillAtlas = null;
+    let design = null, skillAtlas = null, skillPixels = null;
     if (skill) {
       design = await planSkin({config:config.text, description, model, current, signal});
       if (!current) {
         $('#busy-label').textContent = 'Skill 正在绘制分面底稿…';
-        skillAtlas = await loadImage(await renderSkill(design, signal));
-        if (!checkAtlas(skillAtlas,model).outerPixels) throw new Error('Skill 未生成有效的外层纹理。');
+        const skillPNG = await renderSkill(design, signal);
+        skillPixels = decodeSkinPNG(new Uint8Array(await skillPNG.arrayBuffer()));
+        skillAtlas = await loadImage(skillPNG);
+        if (!checkAtlas(skillPixels,model).outerPixels) throw new Error('Skill 未生成有效的外层纹理。');
         if (typeof design.name === 'string' && design.name.trim()) character.name = [...design.name.trim()].slice(0,80).join('');
       }
     }
@@ -472,25 +477,27 @@ async function generate(event) {
     signal.throwIfAborted();
     const {canvas, validation} = assembleFaceSheet(image,model);
     if (!validation.ok) throw new Error('UV 校验失败，本次结果不会作为可用皮肤交付。');
-    let finalCanvas = canvas;
+    let finalPixels = pixelsOf(canvas);
     if (skillAtlas) {
-      const {data} = applyPixelPatch({before:pixelsOf(skillAtlas),candidate:pixelsOf(canvas),model,
+      const {data} = applyPixelPatch({before:skillPixels,candidate:finalPixels,model,
         parts:Object.keys(PART_LABELS),preserveOuter:true});
       // A fixed front overlay would hide the generated bangs, eyes or accessory.
       const [x,y,width,height] = getUV(model).head.outer.faces.front;
       for (let row = y; row < y + height; row++) data.fill(0,(row*64+x)*4,(row*64+x+width)*4);
       if (!validatePixels(data,64,64,model).outerPixels) throw new Error('合成结果缺少外层纹理。');
-      finalCanvas = canvasFromPixels(data);
+      finalPixels = data;
     }
     controller.signal.throwIfAborted(); updateConfigStatus(true);
-    let png=finalCanvas.toDataURL('image/png'),report=null;
+    let report=null;
     if(current) {
-      const merged=applyPixelPatch({before,candidate:pixelsOf(canvas),...options});
+      const merged=applyPixelPatch({before,candidate:finalPixels,...options});
       if(!merged.report.changedPixels) {message('assistant','服务商已返回结果，但允许修改的区域没有像素变化。未创建新版本，原图与档案保持不变；本次 API 请求仍可能计费。');return;}
-      ({png,report}=await serializeProtected(before,merged.data,options));
+      finalPixels = merged.data;
+      report = merged.report;
     }
+    const png = encodeSkinPNG(finalPixels);
     const candidateImage=await loadImage(png);controller.signal.throwIfAborted();
-    const version = makeVersion({name:character.name,model,png,source:'ai',character,parentId:current?.id || null,prompts:[...previous,description].slice(-12),operation:{kind:current?'ai-patch':'ai-create',description,...(design?{design,renderer:'images-with-skill'}:{}),parts:current?options.parts:Object.keys(PART_LABELS),preserveOuter:!!current},preservation:report});
+    const version = makeVersion({name:character.name,model,png,source:'ai',character,design:design ?? current?.design,parentId:current?.id || null,prompts:[...previous,description].slice(-12),operation:{kind:current?'ai-patch':'ai-create',description,...(design?{renderer:'images-with-skill'}:{}),parts:current?options.parts:Object.keys(PART_LABELS),preserveOuter:!!current},preservation:report});
     const summary = current ? '已保留锁定区域、未选部位与原外层。' : skillAtlas ? '图片模型绘制的头部和服装已合成，角色正脸保留在基础层。' : '已完成基础层绘制。';
     message('assistant',`候选结果已准备。${summary}${current && config.mode==='generate'?'\n原图未发送给图片模型，请检查修改区域的接缝。':''}\n请比较正背面，再决定采用或放弃。`);
     showCandidate(version,candidateImage,description,skillAtlas);
@@ -513,7 +520,7 @@ async function attachReference(file) {
 }
 async function exportProject() {
   if (!state.current || state.busy) return;
-  const version=state.current, pixels=pixelsOf(state.image);
+  const version=state.current, pixels=state.pixels;
   const project=await makeProject(version,pixels,state.contract);
   download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),`${version.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').slice(0,48)}.skin.json`);
 }
@@ -522,8 +529,14 @@ async function importProject(file) {
   const token=++state.selectToken;
   if (file.size > 2 * 1024 * 1024) throw new Error('作品文件不能超过 2 MB。');
   const project=parseProject(JSON.parse(await file.text()),state.contract);
-  const image=await loadImage(project.png);checkAtlas(image,project.model);
-  if(project.digest && await pixelDigest(pixelsOf(image))!==project.digest) throw new Error('作品像素摘要不匹配，文件可能已修改或损坏；未导入。');
+  const pixels = decodeSkinPNG(pngBytes(project.png));
+  checkAtlas(pixels,project.model);
+  if (project.digest && await pixelDigest(pixels) !== project.digest) {
+    // Older v2 exports hashed canvas pixels rather than the original PNG samples.
+    const legacyMatch = project.digestEncoding === undefined &&
+      await pixelDigest(pixelsOf(await loadImage(project.png))) === project.digest;
+    if (!legacyMatch) throw new Error('作品像素摘要不匹配，文件可能已修改或损坏；未导入。');
+  }
   if (state.busy || token!==state.selectToken) return;
   const version=makeVersion({...project,source:'import',parentId:null,operation:{kind:'import',description:project.legacy?'旧版作品迁移；身份设定未核实':'结构与像素摘要重验通过；历史差分未复验',importedFrom:project.importedFrom,archivedOperation:project.archivedOperation}});
   await commitVersion(version);
@@ -571,7 +584,7 @@ function bindEvents() {
   $('#cancel-generation').addEventListener('click',()=>state.controller?.abort());
   $('#reference-input').addEventListener('change',event=>{attachReference(event.target.files[0]).catch(error=>toast(error.message));event.target.value='';});
   $('#remove-reference').addEventListener('click',()=>{referenceToken++;state.reference=null;$('#reference-preview').hidden=true;$('#reference-thumb').removeAttribute('src');});
-  $('#download-skin').addEventListener('click',async()=>{if(state.image)try{checkAtlas(state.image,state.current.model);download(await blobOf(canvasOf(state.image)),`${currentName()}_${state.current.model}_64.png`);}catch(error){toast(error.message);}});
+  $('#download-skin').addEventListener('click',async()=>{if(state.image)try{checkAtlas(state.pixels,state.current.model);download(new Blob([pngBytes(state.current.png)],{type:'image/png'}),`${currentName()}_${state.current.model}_64.png`);}catch(error){toast(error.message);}});
   $('#export-project').addEventListener('click',()=>exportProject().catch(error=>toast(error.message)));
   $('#import-project').addEventListener('change',event=>{importProject(event.target.files[0]).catch(error=>toast(error instanceof SyntaxError?'作品 JSON 无法解析。':error.message));event.target.value='';});
   document.addEventListener('visibilitychange',()=>{if(state.viewer)state.viewer.renderPaused=document.hidden;});

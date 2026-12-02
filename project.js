@@ -1,4 +1,4 @@
-import { createCharacter, ENGINE_VERSION } from './character.js';
+import { createCharacter, ENGINE_VERSION, normalizeSkinDesign } from './character.js';
 
 const PNG_PATTERN = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/;
 const bounded = (value,max) => typeof value === 'string' ? [...value].slice(0,max).join('') : '';
@@ -23,14 +23,25 @@ export function parseProject(project, contract) {
   contract.assert(character);
   if (character.model !== project.model || character.name !== name) throw new Error('作品与角色档案的名称或模型不一致。');
   let digest=null;
+  let digestEncoding;
+  let design;
   if (project.version===2) {
     if (!record(project.integrity) || project.integrity.algorithm!=='SHA-256' || typeof project.integrity.pixels!=='string' || !/^[0-9a-f]{64}$/.test(project.integrity.pixels)) throw new Error('v2 作品缺少有效的像素 SHA-256 摘要。');
     digest=project.integrity.pixels;
+    digestEncoding=project.integrity.encoding;
+    if (digestEncoding !== undefined && digestEncoding !== 'raw-rgba') throw new Error('作品像素摘要格式不受支持。');
+    if (project.design !== undefined) {
+      if (project.design?.model !== project.model) throw new Error('角色设计与作品的手臂模型不一致。');
+      design=normalizeSkinDesign(project.design,project.model);
+    } else if (project.revision?.operation?.design?.model === project.model) {
+      // Older v2 files stored the plan in the originating operation.
+      try { design=normalizeSkinDesign(project.revision.operation.design,project.model); } catch { /* Keep legacy artwork importable. */ }
+    }
   }
   // Do not trust imported verification claims. Structure/digest are rechecked by the
   // caller; visual approval is reset, and old protected-change counts aren't proof.
   return {
-    name,model:project.model,png:project.png,character,prompts,digest,
+    name,model:project.model,png:project.png,character,prompts,digest,digestEncoding,design,
     legacy:project.version===1,
     importedFrom:bounded(project.revision?.id,80) || null,
     archivedOperation:record(project.revision?.operation) ? {
@@ -45,8 +56,9 @@ export async function makeProject(version, pixels, contract) {
   return {
     format:'skin-foundry-project',version:2,name:version.name,model:version.model,png:version.png,
     character,prompts:[...(version.prompts || [])],
+    ...(version.design ? {design:normalizeSkinDesign(version.design,version.model)} : {}),
     revision:{id:version.id,parentId:version.parentId || null,created:version.created,engine:ENGINE_VERSION,operation:structuredClone(version.operation || {kind:'snapshot',description:''})},
-    integrity:{algorithm:'SHA-256',pixels:await pixelDigest(pixels)},
+    integrity:{algorithm:'SHA-256',encoding:'raw-rgba',pixels:await pixelDigest(pixels)},
     verification:{structure:true,preservation:version.verification?.preservation || null,visual:version.verification?.visual || 'pending'},
   };
 }

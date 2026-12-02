@@ -15,10 +15,6 @@ self.onmessage = async ({data: design}) => {
     runtime.runPython(`
 import json, sys
 sys.path.insert(0, '/skill/scripts')
-from PIL import Image
-# Pillow 10 exposes this sequence under its original API name.
-if not hasattr(Image.Image, "get_flattened_data"):
-    Image.Image.get_flattened_data = Image.Image.getdata
 from skin_generator import build_skin
 from skin_validator import validate_skin
 design = json.loads(design_json)

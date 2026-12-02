@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="./styles.css">
 <script defer src="https://cdn.jsdelivr.net/npm/skinview3d@3.4.1/bundles/skinview3d.bundle.js"></script>
 <script type="module" src="./app.js"></script>
+<!-- Cloudflare Web Analytics: shared axlemax.github.io hostname, as used by studio-web. -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"44aade7fe7e44cb0bd89310565c4425f"}'></script>
 </head>
 <body>
 <header class="site-header"><div class="header-inner">
@@ -84,6 +86,4 @@
 </dialog>
 <dialog id="help-dialog" aria-labelledby="help-title"><div class="dialog-header"><div><span class="eyebrow">FROM PIXELS TO PLAY</span><h2 id="help-title">把新角色带进游戏</h2></div><button class="close-dialog" aria-label="关闭使用指南">×</button></div><div class="help-content"><h3>1. 选择你的起点</h3><p>打开页面时是空白创作区。可直接描述新角色、导入作品，或点击左侧自研示例主动选用；选用后即可预览和下载，无需密钥。「从零创作」会清空当前预览，已有会话版本仍可回退。自定义创作时，填写自己的创作 API；通过描述、参考图和连续修改生成新版本。每次点击生成都可能产生服务商费用。</p><h3>2. 分面绘制，标准装配</h3><p>默认由图片模型绘制 6×6 分面纹理表，网页装配为 64×64 单层皮肤。可选「双层 Skill」用独立的文本模型整理设计，再交给图片模型绘制。新建时用图片模型绘制基础层，并保留 Skill 外层细节。正脸外层留空，让生成的刘海、五官和发饰能够显示。修改现有角色只接纳所选部位的基础层，未选部位、锁定部位与原外层逐像素保留。候选结果需确认采用后才进入版本历史。</p><p class="settings-notice">结构通过 ≠ 美术通过。模型可能画错分面或接缝，缩小到 8×8 面部也会损失细节。请旋转检查正背面，必要时继续修改。不会把角色立绘直接冒充皮肤。</p><h3>3. 下载并导入</h3><p><strong>Java：</strong>启动器 → Minecraft: Java Edition → 皮肤 → 新建皮肤 → 上传下载的 PNG，并选择对应的 Slim（Alex）或 Classic（Steve）。模型类型不编码在 PNG 内。</p><p><strong>Bedrock：</strong>更衣室 → 编辑经典皮肤 → 导入（具体入口随平台变化）。主机或受限平台可能不支持自定义导入。</p><h3>作品与隐私</h3><p>版本只保留在当前页面会话中，刷新会丢失；点击「保存作品」导出 v2 JSON，含皮肤、角色档案、锁定范围、文字记录和像素 SHA-256，可再次导入。旧版 v1 作品也能导入，但身份设定标为未核实。导入会重验结构与摘要，并重置视觉确认；历史报告不冒充重新验证。作品文件不包含 Key 和原始参考图。请勿把私人内容放进要分享的作品文件。</p><h3>连接失败怎么办？</h3><p>检查 HTTPS、Base URL、模型权限和额度。浏览器 Failed to fetch 通常意味着跨域 CORS、网络或混合内容问题，需要服务商允许该站点来源，不能靠前端绕过。仅文生图模式缺少旧纹理参考；本地合成仍保护锁定区域，但新生成区域的接缝与内容可能不一致。局部修改不能切换 Alex / Steve；要换模型请取消「基于当前皮肤修改」，新建角色。</p></div></dialog>
 <div id="toast" class="toast" role="status" hidden></div>
-<!-- Cloudflare Web Analytics: shared axlemax.github.io hostname, as used by studio-web. -->
-<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"44aade7fe7e44cb0bd89310565c4425f"}'></script>
 </body></html>

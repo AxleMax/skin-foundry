@@ -36,6 +36,29 @@ export function validateAgainstSchema(value, schema, path = '$') {
 
 export const PART_LABELS = Object.freeze({head:'头部',body:'躯干',right_arm:'右臂',left_arm:'左臂',right_leg:'右腿',left_leg:'左腿'});
 export const ENGINE_VERSION = 'protected-pixels/1.0.0';
+
+export function normalizeSkinDesign(value, model) {
+  const record = item => item && typeof item === 'object' && !Array.isArray(item);
+  if (!record(value) || !['modern_jp_anime_chibi','anime_chibi','pixel_clean'].includes(value.style) ||
+      !record(value.palette) || !record(value.features)) {
+    throw new Error('角色设计缺少有效风格、配色或服装特征。');
+  }
+  const palette = Object.entries(value.palette);
+  const features = Object.entries(value.features);
+  if (!palette.length || palette.length > 128 || palette.some(([key,color]) =>
+    !/^[a-z][a-z0-9_]{0,47}$/.test(key) || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) ||
+    features.length > 32 || features.some(([key,entry]) => !/^[a-z][a-z0-9_]{0,47}$/.test(key) ||
+      (typeof entry !== 'boolean' && (typeof entry !== 'string' || entry.length > 80)))) {
+    throw new Error('角色设计包含无效的色值或服装特征。');
+  }
+  const result = {model, size:64, layer_mode:'double', style:value.style,
+    palette:Object.fromEntries(palette), features:Object.fromEntries(features)};
+  if (typeof value.name === 'string') result.name = [...value.name].slice(0,80).join('');
+  if (typeof value.appearance === 'string') result.appearance = value.appearance.slice(0,1000);
+  const budget = value.art_constraints?.color_budget;
+  if (Number.isInteger(budget) && budget >= 12 && budget <= 128) result.art_constraints = {color_budget:budget};
+  return result;
+}
 export function createCharacter({name,model,brief='',identity='',outfit='',provenance='unverified'}) {
   return {
     schemaVersion:1, name, model, size:64, creationBrief:brief,

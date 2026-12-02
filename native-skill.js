@@ -1,7 +1,7 @@
 import {normalizeBaseURL} from './api.js';
+import {normalizeSkinDesign} from './character.js';
 
 const imageEndpoints = new Set(['image-generation', 'image-edit', 'image-edits']);
-const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function isImageModelId(id) {
   return /^(?:gpt-image-|chatgpt-image-|dall-e-)/i.test(id);
@@ -31,7 +31,7 @@ export async function planSkin({config, description, model, current, signal}) {
   const schema = await fetch('./skill-runtime.json', {signal});
   if (!schema.ok) throw new Error('角色设计规范加载失败。');
   const instructions = (await schema.json())['references/design_schema.md'];
-  const context = current ? {character:current.character, history:current.prompts, design:current.operation?.design} : {};
+  const context = current ? {character:current.character, history:current.prompts, design:current.design} : {};
   const response = await fetch(normalizeBaseURL(config.base) + '/chat/completions', {
     method:'POST', signal, credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
     headers:{Authorization:'Bearer ' + config.key, 'Content-Type':'application/json'},
@@ -48,14 +48,7 @@ export async function planSkin({config, description, model, current, signal}) {
   let design;
   try { design = JSON.parse(reply.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'')); }
   catch { throw new Error('文本模型没有返回可读取的角色设计 JSON。'); }
-  if (!design || !['modern_jp_anime_chibi','anime_chibi','pixel_clean'].includes(design.style) ||
-      !isRecord(design.features) || !isRecord(design.palette) || !Object.keys(design.palette).length ||
-      !Object.values(design.palette).every(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color))) {
-    throw new Error('角色设计缺少有效风格、服装特征或六位色值。');
-  }
-  const {name, style, palette, features, art_constraints, appearance} = design;
-  return {name, style, palette, features, art_constraints, model, size:64, layer_mode:'double',
-    appearance:typeof appearance === 'string' ? appearance.slice(0,1000) : ''};
+  return normalizeSkinDesign(design,model);
 }
 
 export function renderSkill(design, signal) {
