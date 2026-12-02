@@ -1,3 +1,4 @@
+import {planSkin, renderSkill} from './native-skill.js';
 import { loadImage, validatePixels, assembleFaceSheet, createFaceSheet, renderFlat } from './skin-engine.js';
 import { normalizeBaseURL, buildPrompt, requestImage } from './api.js';
 import { PART_LABELS, createCharacter, createCharacterContract, scopeDescription } from './character.js';
@@ -14,7 +15,7 @@ const PRESETS = [
   { id:'anime_gothic_duchess', name:'暮夜公爵', en:'MIDNIGHT GOTHIC', category:'fantasy', colors:['#302838','#9d668f','#e2d6ad'], description:'靛紫长发、青色挑染和金色星星发夹，黑紫色哥特服装，浅色花边、束腰和金属饰物。' },
   { id:'silver_hair_hoodie', name:'银发休息日', en:'OFF-DUTY SILVER', category:'urban', colors:['#dce5f1','#20242f','#76b3e6'], description:'银白色短发、蓝色眼睛、深蓝灰色宽松连帽卫衣、深色长裤和运动鞋，干净的像素风。' },
 ];
-const state = { config:{base:'',key:'',model:'gpt-image-1',mode:'edit',responseFormat:'auto'}, versions:[], current:null, image:null, reference:null, viewer:null, view:'3d', busy:false, controller:null, selectToken:0, contract:null, pending:null };
+const state = { config:{engine:'native',planner:'',base:'',key:'',model:'gpt-image-1',mode:'edit',responseFormat:'auto'}, versions:[], current:null, image:null, reference:null, viewer:null, view:'3d', busy:false, controller:null, selectToken:0, contract:null, pending:null };
 let toastTimer;
 function toast(text) { $('#toast').textContent = text; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 4500); }
 function text(tag, value, className) { const el = document.createElement(tag); el.textContent = value; if (className) el.className = className; return el; }
@@ -177,7 +178,7 @@ function updateGenerationMode() {
   if(editing) $('#model-select').value=state.current.model;
   $('#edit-scope-summary').textContent=editing
     ? `AI 接纳范围：${scopeDescription({...state.current.character,locks:{...state.current.character.locks,outerLayer:true}})}。其余像素直接保留，不依赖模型遵守。`
-    : '新建角色：生成完整基础层，不继承旧角色档案或像素锁。';
+    : '新建角色，使用所选手臂模型和当前描述。';
 }
 function renderConsistency(validation) {
   if (!state.current) {
@@ -275,7 +276,7 @@ function showCandidate(version,image,description) {
   if(state.image) addFigures('#candidate-before',state.image,state.current.model);else $('#candidate-before').append(text('p','新建角色，没有修改前纹理'));
   addFigures('#candidate-after',image,version.model);
   const report=version.verification.preservation;
-  $('#candidate-report').textContent=report?`结构通过 · 改动 ${report.changedPixels} 像素 · 保护区 ${report.protectedChanges} 变化 · 外层 ${report.outerChanges} 变化。未选部位直接保留；接缝与实际还原度仍待检查。`:'新角色结构通过，基础层已装配；没有继承旧角色的像素或锁定范围。视觉效果待你检查。';
+  $('#candidate-report').textContent=report?`结构通过 · 改动 ${report.changedPixels} 像素 · 保护区 ${report.protectedChanges} 变化 · 外层 ${report.outerChanges} 变化。未选部位直接保留；接缝与实际还原度仍待检查。`:'新角色结构通过，请检查正背面细节与还原度。';
   showDialog('#candidate-dialog');
 }
 async function acceptCandidate() {
@@ -289,17 +290,24 @@ async function acceptCandidate() {
   } catch(error) {toast(error.message);}
   finally{setBusy(false);}
 }
-function updateConfigStatus(verified=false) { $('#api-status').textContent = state.config.key ? verified ? 'API 已响应' : 'API 已配置' : '连接生图 API'; $('.status-dot').classList.toggle('connected',!!state.config.key); }
+function updateConfigStatus(verified=false) { $('#api-status').textContent = state.config.key ? verified ? 'API 已响应' : 'API 已配置' : '连接创作 API'; $('.status-dot').classList.toggle('connected',!!state.config.key); }
 function loadConfig() {
-  try { const saved = JSON.parse(localStorage.getItem('skin-foundry-connection') || 'null'); if (saved) { state.config.base = normalizeBaseURL(saved.base); state.config.model = typeof saved.model === 'string' ? saved.model.slice(0,160) : 'gpt-image-1'; state.config.mode = saved.mode === 'generate' ? 'generate' : 'edit'; state.config.responseFormat = saved.responseFormat === 'b64_json' ? 'b64_json' : 'auto'; $('#remember-config').checked = true; } } catch { /* Storage can be absent or denied; memory-only works. */ }
+  try { const saved = JSON.parse(localStorage.getItem('skin-foundry-connection') || 'null'); if (saved) { state.config.engine=saved.engine==='images'?'images':'native'; state.config.planner=typeof saved.planner==='string'?saved.planner:''; state.config.base = normalizeBaseURL(saved.base); state.config.model = typeof saved.model === 'string' ? saved.model.slice(0,160) : 'gpt-image-1'; state.config.mode = saved.mode === 'generate' ? 'generate' : 'edit'; state.config.responseFormat = saved.responseFormat === 'b64_json' ? 'b64_json' : 'auto'; $('#remember-config').checked = true; } } catch { /* Storage can be absent or denied; memory-only works. */ }
 }
-function openSettings() { for (const field of ['base','key','model','mode']) $(`#api-${field}`).value = state.config[field]; $('#api-format').value = state.config.responseFormat; $('#settings-error').hidden = true; showDialog('#settings-dialog'); }
+function updateEngineSettings() {
+  const native = $('#api-engine').value === 'native';
+  $('#planner-fields').hidden = !native;
+  $('#image-fields').hidden = native;
+  $('#api-planner').required = native;
+  $('#api-model').required = !native;
+}
+function openSettings() { $('#api-engine').value=state.config.engine; $('#api-planner').value=state.config.planner; updateEngineSettings(); for (const field of ['base','key','model','mode']) $(`#api-${field}`).value = state.config[field]; $('#api-format').value = state.config.responseFormat; $('#settings-error').hidden = true; showDialog('#settings-dialog'); }
 function saveConfig(event) {
   event.preventDefault();
   try {
     const base = normalizeBaseURL($('#api-base').value);
-    state.config = {base,key:$('#api-key').value.trim(),model:$('#api-model').value.trim(),mode:$('#api-mode').value,responseFormat:$('#api-format').value};
-    if (!state.config.key || !state.config.model) throw new Error('Key 和模型名称不能为空。');
+    state.config = {engine:$('#api-engine').value,planner:$('#api-planner').value.trim(),base,key:$('#api-key').value.trim(),model:$('#api-model').value.trim(),mode:$('#api-mode').value,responseFormat:$('#api-format').value};
+    if (!state.config.key || !(state.config.engine==='native'?state.config.planner:state.config.model)) throw new Error('Key 和模型名称不能为空。');
     const {key,...safe} = state.config;
     try { if ($('#remember-config').checked) localStorage.setItem('skin-foundry-connection',JSON.stringify(safe)); else localStorage.removeItem('skin-foundry-connection'); } catch { toast('浏览器不允许保存偏好；设置仍在本次页面内有效。'); }
     $('#settings-dialog').close(); $('#api-key').value = ''; updateConfigStatus();
@@ -323,7 +331,8 @@ async function generate(event) {
   const options=patchOptions(character,true);
   if(current && !buildEditMask(options).some(Boolean)) {message('error','没有可修改的像素。请在「档案与范围」中选择部位，并检查是否被硬锁定；尚未调用 API。',{label:'修改编辑范围',run:openCharacter});return;}
   if (!state.config.key) { openSettings(); return; }
-  if (state.reference && state.config.mode === 'generate') { message('error','参考图需要图片编辑接口。请在 API 设置中启用「文生图 + 图片编辑」，或先移除参考图。',{label:'打开 API 设置',run:openSettings}); return; }
+  const native = state.config.engine === 'native';
+  if (!native && state.reference && state.config.mode === 'generate') { message('error','参考图需要图片编辑接口。请在 API 设置中启用「文生图 + 图片编辑」，或先移除参考图。',{label:'打开 API 设置',run:openSettings}); return; }
   state.selectToken++;
   const previous = current?.prompts || [];
   const before=current?pixelsOf(state.image):null;
@@ -332,19 +341,33 @@ async function generate(event) {
   const controller = new AbortController(); state.controller = controller;
   let timedOut = false;
   const timeout = setTimeout(() => { timedOut=true; controller.abort(); },180000);
-  setBusy(true); $('#busy-label').textContent = '正在绘制分面纹理…';
+  setBusy(true); $('#busy-label').textContent = native ? '正在设计角色配色与服装…' : '正在绘制分面纹理…';
   message('user',description + (hasReference ? '\n[已附角色参考图]' : '') + (current?`\n[局部修改：${scopeDescription({...character,locks:{...character.locks,outerLayer:true}})}]`:'\n[新建角色]'));
   try {
-    const images = [];
-    if (current && state.config.mode === 'edit') images.push(await blobOf(createFaceSheet(sourceImage,current.model)));
-    if (state.reference) images.push(state.reference.blob);
-    const prompt = buildPrompt({description,model,history:previous,hasReference,editing:!!current && images.length>0,character:current?character:null,protectedEdit:!!current});
-    const result = await requestImage({config:{...state.config},prompt,images,signal:controller.signal});
+    let canvas, design;
+    if (native) {
+      design = await planSkin({config:state.config, description, model, current,
+        reference:hasReference ? $('#reference-thumb').src : null, signal:controller.signal});
+      $('#busy-label').textContent = '正在绘制双层皮肤并校验…';
+      const atlas = await renderSkill(design, controller.signal);
+      const image = await loadImage(atlas);
+      checkAtlas(image, model);
+      canvas = canvasOf(image);
+      if (!current && typeof design.name === 'string' && design.name.trim()) character.name = [...design.name.trim()].slice(0,80).join('');
+    } else {
+      const images = [];
+      if (current && state.config.mode === 'edit') images.push(await blobOf(createFaceSheet(sourceImage,current.model)));
+      if (state.reference) images.push(state.reference.blob);
+      const prompt = buildPrompt({description,model,history:previous,hasReference,editing:!!current && images.length>0,character:current?character:null,protectedEdit:!!current});
+      const result = await requestImage({config:{...state.config},prompt,images,signal:controller.signal});
+      controller.signal.throwIfAborted(); updateConfigStatus(true);
+      $('#busy-label').textContent = '正在合成允许修改的部位并校验保护区…';
+      const image = await loadImage(result); controller.signal.throwIfAborted();
+      const assembled = assembleFaceSheet(image,model);
+      canvas = assembled.canvas;
+      if (!assembled.validation.ok) throw new Error('UV 校验失败，本次结果不会作为可用皮肤交付。');
+    }
     controller.signal.throwIfAborted(); updateConfigStatus(true);
-    $('#busy-label').textContent = '正在合成允许修改的部位并校验保护区…';
-    const image = await loadImage(result); controller.signal.throwIfAborted();
-    const {canvas,validation} = assembleFaceSheet(image,model);
-    if (!validation.ok) throw new Error('UV 校验失败，本次结果不会作为可用皮肤交付。');
     let png=canvas.toDataURL('image/png'),report=null;
     if(current) {
       const merged=applyPixelPatch({before,candidate:pixelsOf(canvas),...options});
@@ -352,8 +375,8 @@ async function generate(event) {
       ({png,report}=await serializeProtected(before,merged.data,options));
     }
     const candidateImage=await loadImage(png);controller.signal.throwIfAborted();
-    const version = makeVersion({name:character.name,model,png,source:'ai',character,parentId:current?.id || null,prompts:[...previous,description].slice(-12),operation:{kind:current?'ai-patch':'ai-create',description,parts:current?options.parts:Object.keys(PART_LABELS),preserveOuter:!!current},preservation:report});
-    message('assistant',`候选结果已准备，尚未覆盖当前版本。${current?'锁定区域、未选部位与原外层已在本地逐像素保留。':'这是新角色，未继承旧皮肤的身份像素。'}${current && state.config.mode==='generate'?'\n服务商仅支持文生图，未接收旧纹理；局部接缝可能不一致，但保护区仍直接复制原像素。':''}\n请比较正背面，再决定采用或放弃。`);
+    const version = makeVersion({name:character.name,model,png,source:'ai',character,parentId:current?.id || null,prompts:[...previous,description].slice(-12),operation:{kind:current?'ai-patch':'ai-create',description,...(design?{design,renderer:'minecraft-skin-artist'}:{}),parts:current?options.parts:Object.keys(PART_LABELS),preserveOuter:!!current},preservation:report});
+    message('assistant',`候选结果已准备，尚未覆盖当前版本。${current?'锁定区域、未选部位与原外层已在本地逐像素保留。':'这是新角色，未继承旧皮肤的身份像素。'}${current && !native && state.config.mode==='generate'?'\n服务商仅支持文生图，未接收旧纹理；局部接缝可能不一致，但保护区仍直接复制原像素。':''}\n请比较正背面，再决定采用或放弃。`);
     showCandidate(version,candidateImage,description);
   } catch (error) {
     if (controller.signal.aborted) message('assistant',timedOut ? '等待超过 3 分钟，已停止等待。服务商可能仍在处理并计费，请先检查服务商记录后再决定是否重试。' : '已取消本地等待，保留原有皮肤。服务商可能仍在处理并计费。');
@@ -392,6 +415,7 @@ async function importProject(file) {
 }
 
 function bindEvents() {
+  $('#api-engine').addEventListener('change',updateEngineSettings);
   $('#new-character').addEventListener('click',()=>{ startNewCharacter(); $('#prompt-input').focus(); });
   $('#empty-create').addEventListener('click',()=>$('#prompt-input').focus());
   $('#empty-import').addEventListener('click',()=>$('#import-project').click());
@@ -404,7 +428,7 @@ function bindEvents() {
   $('#discard-candidate').addEventListener('click',()=>$('#candidate-dialog').close());
   $('#candidate-dialog').addEventListener('close',()=>{if(state.pending){state.pending=null;message('assistant','已放弃候选结果，当前皮肤与角色档案未改变。描述仍在输入框中，可以调整后重试。');}});
   $('#api-button').addEventListener('click',openSettings); $('#settings-form').addEventListener('submit',saveConfig);
-  $('#clear-config').addEventListener('click',() => { state.config={base:'',key:'',model:'gpt-image-1',mode:'edit',responseFormat:'auto'}; try { localStorage.removeItem('skin-foundry-connection'); } catch {} $('#remember-config').checked=false; updateConfigStatus(); openSettings(); toast('密钥和已保存的连接偏好已清除。'); });
+  $('#clear-config').addEventListener('click',() => { state.config={engine:'native',planner:'',base:'',key:'',model:'gpt-image-1',mode:'edit',responseFormat:'auto'}; try { localStorage.removeItem('skin-foundry-connection'); } catch {} $('#remember-config').checked=false; updateConfigStatus(); openSettings(); toast('密钥和已保存的连接偏好已清除。'); });
   $$('.close-dialog').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
   $('#settings-dialog').addEventListener('close',()=>{ $('#api-key').value=''; });
   for (const id of ['help-button','validation-details','import-help']) $(`#${id}`).addEventListener('click',()=>showDialog('#help-dialog'));
