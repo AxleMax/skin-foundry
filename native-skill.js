@@ -1,5 +1,31 @@
 import {normalizeBaseURL} from './api.js';
 
+const imageEndpoints = new Set(['image-generation', 'image-edit', 'image-edits']);
+
+export function isImageModelId(id) {
+  return /^(?:gpt-image-|chatgpt-image-|dall-e-)/i.test(id);
+}
+
+export async function listDesignModels({base, key, signal}) {
+  const response = await fetch(normalizeBaseURL(base) + '/models', {
+    headers:{Authorization:`Bearer ${key}`},
+    signal, credentials:'omit', redirect:'error', referrerPolicy:'no-referrer', cache:'no-store',
+  });
+  if (!response.ok) throw new Error(`模型列表返回 HTTP ${response.status}。请检查地址、令牌权限，或手动输入对话模型。`);
+  const payload = await response.json().catch(() => null);
+  if (!Array.isArray(payload?.data)) throw new Error('服务商未返回兼容的模型列表。请手动输入对话模型。');
+  const ids = new Set();
+  for (const model of payload.data) {
+    const id = model?.id;
+    if (typeof id !== 'string' || !id || id.length > 160 || id.trim() !== id || isImageModelId(id)) continue;
+    // Some gateways publish endpoint types. The standard list may omit them.
+    const endpoints = model.supported_endpoint_types;
+    if (Array.isArray(endpoints) && endpoints.length && endpoints.every(type => imageEndpoints.has(type))) continue;
+    ids.add(id);
+  }
+  return [...ids].sort((a,b) => a.localeCompare(b));
+}
+
 export async function planSkin({config, description, model, current, reference, signal}) {
   const schema = await fetch('./skill-runtime.json', {signal});
   if (!schema.ok) throw new Error('角色设计规范加载失败。');
@@ -16,7 +42,10 @@ export async function planSkin({config, description, model, current, reference, 
       {role:'user', content:content.length === 1 ? content[0].text : content},
     ]}),
   });
-  if (!response.ok) throw new Error('角色设计 API 返回 HTTP ' + response.status + '，请检查对话模型及图片输入权限。');
+  if (!response.ok) {
+    const guidance = content.length > 1 ? '请检查模型是否支持对话和图片输入。' : '请检查模型是否支持 Chat Completions，以及令牌是否有对话权限。';
+    throw new Error(`角色设计 API 返回 HTTP ${response.status}。${guidance}`);
+  }
   const reply = (await response.json()).choices?.[0]?.message?.content;
   if (typeof reply !== 'string' || reply.length > 32768) throw new Error('设计模型未返回有效的角色设计。');
   const design = JSON.parse(reply.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''));

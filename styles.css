@@ -24,3 +24,8 @@
 @media(max-width:730px){.new-character{margin:12px 0 0;width:100%}.filter-row{float:none;padding:10px 0 0}.preview-empty h3{font-size:20px}}
 
 #settings-form #api-engine,#settings-form #api-planner,#settings-form #api-model{display:block;width:100%}#planner-fields>label,#image-fields>label{display:block;margin:15px 0 6px;font-weight:650}
+.planner-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
+#load-models{font-size:12px;white-space:nowrap}
+#api-model-list{margin-top:8px}
+#model-list-status{font-size:11px;color:var(--muted);margin-top:6px}
+#model-list-status:empty{display:none}

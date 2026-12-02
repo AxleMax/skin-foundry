@@ -1,4 +1,4 @@
-import {planSkin, renderSkill} from './native-skill.js';
+import {isImageModelId, listDesignModels, planSkin, renderSkill} from './native-skill.js';
 import { loadImage, validatePixels, assembleFaceSheet, createFaceSheet, renderFlat } from './skin-engine.js';
 import { normalizeBaseURL, buildPrompt, requestImage } from './api.js';
 import { PART_LABELS, createCharacter, createCharacterContract, scopeDescription } from './character.js';
@@ -294,24 +294,87 @@ function updateConfigStatus(verified=false) { $('#api-status').textContent = sta
 function loadConfig() {
   try { const saved = JSON.parse(localStorage.getItem('skin-foundry-connection') || 'null'); if (saved) { state.config.engine=saved.engine==='images'?'images':'native'; state.config.planner=typeof saved.planner==='string'?saved.planner:''; state.config.base = normalizeBaseURL(saved.base); state.config.model = typeof saved.model === 'string' ? saved.model.slice(0,160) : 'gpt-image-1'; state.config.mode = saved.mode === 'generate' ? 'generate' : 'edit'; state.config.responseFormat = saved.responseFormat === 'b64_json' ? 'b64_json' : 'auto'; $('#remember-config').checked = true; } } catch { /* Storage can be absent or denied; memory-only works. */ }
 }
+const imageModelGuidance = '角色设计需要对话模型。请从列表选择，或输入服务商开通的 Chat Completions 模型名。';
+let modelListRequest;
+
+function resetModelList() {
+  modelListRequest?.abort();
+  modelListRequest = null;
+  $('#load-models').disabled = false;
+  $('#api-model-list').hidden = true;
+  $('#api-model-list').replaceChildren();
+  $('#model-list-status').textContent = '';
+}
+
+async function loadDesignModelList() {
+  resetModelList();
+  const status = $('#model-list-status');
+  const key = $('#api-key').value.trim();
+  if (!key) { status.textContent = '请先填写 API Key。'; return; }
+  const controller = new AbortController();
+  modelListRequest = controller;
+  $('#load-models').disabled = true;
+  $('#settings-error').hidden = true;
+  status.textContent = '正在读取模型…';
+  try {
+    const ids = await listDesignModels({base:$('#api-base').value, key,
+      signal:AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])});
+    if (modelListRequest !== controller) return;
+    if (!ids.length) {
+      status.textContent = '此令牌的列表里没有可选的对话模型。请检查令牌分组，或手动填写模型名。';
+      return;
+    }
+    const input = $('#api-planner');
+    if (ids.length === 1 && (!input.value.trim() || isImageModelId(input.value.trim()))) input.value = ids[0];
+    const select = $('#api-model-list');
+    select.replaceChildren(new Option('从服务商列表选择', ''), ...ids.map(id => new Option(id, id)));
+    select.value = ids.includes(input.value.trim()) ? input.value.trim() : '';
+    select.hidden = false;
+    status.textContent = '请选择令牌可用的对话模型。附参考图时需支持图片输入。';
+  } catch (error) {
+    if (modelListRequest !== controller) return;
+    status.textContent = ['TypeError','TimeoutError'].includes(error.name)
+      ? '无法读取模型列表，请检查地址或网络，也可以手动输入对话模型。'
+      : error.message;
+  } finally {
+    if (modelListRequest === controller) {
+      modelListRequest = null;
+      $('#load-models').disabled = false;
+    }
+  }
+}
+
 function updateEngineSettings() {
+  resetModelList();
   const native = $('#api-engine').value === 'native';
   $('#planner-fields').hidden = !native;
   $('#image-fields').hidden = native;
   $('#api-planner').required = native;
   $('#api-model').required = !native;
 }
-function openSettings() { $('#api-engine').value=state.config.engine; $('#api-planner').value=state.config.planner; updateEngineSettings(); for (const field of ['base','key','model','mode']) $(`#api-${field}`).value = state.config[field]; $('#api-format').value = state.config.responseFormat; $('#settings-error').hidden = true; showDialog('#settings-dialog'); }
+function openSettings() {
+  $('#api-engine').value = state.config.engine;
+  $('#api-planner').value = state.config.planner;
+  updateEngineSettings();
+  for (const field of ['base','key','model','mode']) $(`#api-${field}`).value = state.config[field];
+  $('#api-format').value = state.config.responseFormat;
+  const wrongModel = state.config.engine === 'native' && isImageModelId(state.config.planner);
+  $('#settings-error').textContent = wrongModel ? imageModelGuidance : '';
+  $('#settings-error').hidden = !wrongModel;
+  showDialog('#settings-dialog');
+}
 function saveConfig(event) {
   event.preventDefault();
   try {
     const base = normalizeBaseURL($('#api-base').value);
-    state.config = {engine:$('#api-engine').value,planner:$('#api-planner').value.trim(),base,key:$('#api-key').value.trim(),model:$('#api-model').value.trim(),mode:$('#api-mode').value,responseFormat:$('#api-format').value};
-    if (!state.config.key || !(state.config.engine==='native'?state.config.planner:state.config.model)) throw new Error('Key 和模型名称不能为空。');
+    const config = {engine:$('#api-engine').value,planner:$('#api-planner').value.trim(),base,key:$('#api-key').value.trim(),model:$('#api-model').value.trim(),mode:$('#api-mode').value,responseFormat:$('#api-format').value};
+    if (!config.key || !(config.engine==='native'?config.planner:config.model)) throw new Error('Key 和模型名称不能为空。');
+    if (config.engine === 'native' && isImageModelId(config.planner)) throw new Error(imageModelGuidance);
+    state.config = config;
     const {key,...safe} = state.config;
     try { if ($('#remember-config').checked) localStorage.setItem('skin-foundry-connection',JSON.stringify(safe)); else localStorage.removeItem('skin-foundry-connection'); } catch { toast('浏览器不允许保存偏好；设置仍在本次页面内有效。'); }
     $('#settings-dialog').close(); $('#api-key').value = ''; updateConfigStatus();
-    toast('设置已保存，尚未发起请求。点击生成时才会调用 API。');
+    toast('设置已保存。点一次「生成」即可创作皮肤。');
   } catch (error) { $('#settings-error').textContent = error.message; $('#settings-error').hidden = false; }
 }
 function setBusy(busy) {
@@ -330,8 +393,8 @@ async function generate(event) {
   const character=current?state.contract.assert(current.character):createCharacter({name:[...description.replace(/\s+/g,' ')].slice(0,18).join(''),model,brief:description});
   const options=patchOptions(character,true);
   if(current && !buildEditMask(options).some(Boolean)) {message('error','没有可修改的像素。请在「档案与范围」中选择部位，并检查是否被硬锁定；尚未调用 API。',{label:'修改编辑范围',run:openCharacter});return;}
-  if (!state.config.key) { openSettings(); return; }
   const native = state.config.engine === 'native';
+  if (!state.config.key || (native && (!state.config.planner || isImageModelId(state.config.planner)))) { openSettings(); return; }
   if (!native && state.reference && state.config.mode === 'generate') { message('error','参考图需要图片编辑接口。请在 API 设置中启用「文生图 + 图片编辑」，或先移除参考图。',{label:'打开 API 设置',run:openSettings}); return; }
   state.selectToken++;
   const previous = current?.prompts || [];
@@ -416,6 +479,16 @@ async function importProject(file) {
 
 function bindEvents() {
   $('#api-engine').addEventListener('change',updateEngineSettings);
+  $('#load-models').addEventListener('click',loadDesignModelList);
+  for (const id of ['api-base','api-key']) $(`#${id}`).addEventListener('input',resetModelList);
+  $('#api-model-list').addEventListener('change',event=>{
+    if (event.target.value) $('#api-planner').value = event.target.value;
+    $('#settings-error').hidden = true;
+  });
+  $('#api-planner').addEventListener('input', () => {
+    $('#api-model-list').value = $('#api-planner').value.trim();
+    $('#settings-error').hidden = true;
+  });
   $('#new-character').addEventListener('click',()=>{ startNewCharacter(); $('#prompt-input').focus(); });
   $('#empty-create').addEventListener('click',()=>$('#prompt-input').focus());
   $('#empty-import').addEventListener('click',()=>$('#import-project').click());
@@ -430,7 +503,7 @@ function bindEvents() {
   $('#api-button').addEventListener('click',openSettings); $('#settings-form').addEventListener('submit',saveConfig);
   $('#clear-config').addEventListener('click',() => { state.config={engine:'native',planner:'',base:'',key:'',model:'gpt-image-1',mode:'edit',responseFormat:'auto'}; try { localStorage.removeItem('skin-foundry-connection'); } catch {} $('#remember-config').checked=false; updateConfigStatus(); openSettings(); toast('密钥和已保存的连接偏好已清除。'); });
   $$('.close-dialog').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
-  $('#settings-dialog').addEventListener('close',()=>{ $('#api-key').value=''; });
+  $('#settings-dialog').addEventListener('close',()=>{ $('#api-key').value=''; resetModelList(); });
   for (const id of ['help-button','validation-details','import-help']) $(`#${id}`).addEventListener('click',()=>showDialog('#help-dialog'));
   $('#open-collection').addEventListener('click',()=>$('#collection').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}));
   $$('.filter').forEach(button=>button.addEventListener('click',()=>{ $$('.filter').forEach(item=>{item.classList.toggle('active',item===button);item.setAttribute('aria-pressed',String(item===button));}); $$('.preset-card').forEach(card=>{card.hidden=button.dataset.filter!=='all' && card.dataset.category!==button.dataset.filter;}); }));
