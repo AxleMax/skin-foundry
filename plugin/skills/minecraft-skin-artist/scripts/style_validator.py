@@ -25,7 +25,10 @@ def validate_style(atlas:Image.Image, design:dict, model:str='alex', overridden_
     if design.get('features',{}).get('theme','techwear') not in THEMES:
         errors.append('unknown anime theme')
     uv=load_uv(model)
-    opaque_colors={rgb[:3] for rgb in atlas.convert('RGBA').get_flattened_data() if rgb[3]>0}
+    rgba = atlas.convert('RGBA')
+    # Pillow 10 exposes the same pixel sequence through getdata().
+    flattened = getattr(rgba, 'get_flattened_data', rgba.getdata)
+    opaque_colors = {rgb[:3] for rgb in flattened() if rgb[3] > 0}
     if len(opaque_colors)>budget:
         errors.append(f'color budget exceeded: {len(opaque_colors)} > {budget}')
     if atlas.size!=(64,64) and atlas.size[0]%64:

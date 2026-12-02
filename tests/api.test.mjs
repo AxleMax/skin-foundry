@@ -12,7 +12,7 @@ test('normalizes base paths without guessing provider version',()=>{
 });
 test('prompt includes canonical face order, branch context and model',()=>{
   const prompt=buildPrompt({description:'green jacket',model:'alex',history:['silver hair'],editing:true,hasReference:true});
-  assert.match(prompt,/FRONT, BACK, LEFT SIDE, RIGHT SIDE, TOP, BOTTOM/); assert.match(prompt,/silver hair/); assert.match(prompt,/3-pixel-wide/); assert.match(prompt,/green jacket/); assert.match(prompt,/additional uploaded character/);
+  assert.match(prompt,/FRONT, BACK, LEFT SIDE, RIGHT SIDE, TOP, BOTTOM/); assert.match(prompt,/silver hair/); assert.match(prompt,/3-pixel-wide/); assert.match(prompt,/green jacket/); assert.match(prompt,/uploaded character appearance reference/);
 });
 test('generation request uses standard JSON without unsupported default parameters',async t=>{
   let called;

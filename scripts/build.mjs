@@ -1,3 +1,5 @@
+import { syncSkill } from './sync-skill.mjs';
+await syncSkill();
 import { mkdir, copyFile, readdir, cp } from 'node:fs/promises';
 import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');

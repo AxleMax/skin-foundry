@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Skin Character Contract",
+  "description": "Shared character state for the browser and skill.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "name", "model", "size", "creationBrief", "identity", "outfit", "locks", "edit"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "model": { "enum": ["alex", "steve"] },
+    "size": { "const": 64 },
+    "creationBrief": { "type": "string", "maxLength": 1800 },
+    "identity": { "type": "object", "additionalProperties": false, "required": ["description", "provenance"], "properties": { "description": { "type": "string", "maxLength": 600 }, "provenance": { "enum": ["preset", "user", "unverified"] } } },
+    "outfit": { "type": "object", "additionalProperties": false, "required": ["description", "provenance"], "properties": { "description": { "type": "string", "maxLength": 600 }, "provenance": { "enum": ["preset", "user", "unverified"] } } },
+    "locks": { "type": "object", "additionalProperties": false, "required": ["parts", "outerLayer"], "properties": { "parts": { "type": "array", "uniqueItems": true, "maxItems": 6, "items": { "enum": ["head", "body", "right_arm", "left_arm", "right_leg", "left_leg"] } }, "outerLayer": { "type": "boolean" } } },
+    "edit": { "type": "object", "additionalProperties": false, "required": ["parts"], "properties": { "parts": { "type": "array", "uniqueItems": true, "maxItems": 6, "items": { "enum": ["head", "body", "right_arm", "left_arm", "right_leg", "left_leg"] } } } }
+  }
+}

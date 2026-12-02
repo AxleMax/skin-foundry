@@ -1,3 +1,5 @@
+import { characterContext } from './character.js';
+
 export function normalizeBaseURL(value) {
   let url;
   try { url = new URL(value.trim()); } catch { throw new Error('请填写完整的 API 地址，例如 https://api.example.com/v1'); }
@@ -16,9 +18,15 @@ Every cell contains only that cuboid face's flat texture stretched to fill the w
 Use deliberate readable pixel clusters, limited coherent colors, no dithering, no anti-aliasing. Align clothing seams and hair between adjoining faces. All cells opaque. Base layer only, no detached geometry.
 A supplied face sheet is an editable texture source: preserve identity and unrequested details. A supplied character reference is appearance guidance, NOT the required output layout. Back/hidden details must be a coherent interpretation, not claimed as observed.`;
 
-export function buildPrompt({ description, model, history = [], hasReference = false, editing = false }) {
+export function buildPrompt({ description, model, history = [], hasReference = false, editing = false, character=null, protectedEdit=false, design=null, skillGuide=false }) {
   const recent = history.slice(-6).map((t, i) => `${i + 1}. ${String(t).slice(0, 1400)}`).join('\n');
-  return `${FACE_INSTRUCTIONS}\nTarget model: ${model === 'alex' ? 'Alex / Slim, 3-pixel-wide arms' : 'Steve / Classic, 4-pixel-wide arms'}.\n${editing ? 'Modify the supplied current face sheet. Keep the existing identity unless requested otherwise.' : 'Create a new coherent character.'}\n${hasReference ? 'An additional uploaded character reference guides colors, clothing and identity.' : ''}\nPrevious design requests (context only):\n${recent || '(none)'}\nCURRENT USER REQUEST:\n${description}`;
+  const plan = design ? `\nROLE DESIGN (use the palette, anatomy and clothing as a coherent design):\n${JSON.stringify({style:design.style, palette:design.palette, features:design.features, appearance:design.appearance})}\nPrioritize distinctive character traits over fine decorative detail. Put visible hair, eyes and the signature hair accessory in the HEAD FRONT tile. Render recognizable motifs as simple pixel clusters that survive the native dimensions. The current request and any appearance reference take precedence over generic template details.` : '';
+  const source = skillGuide
+    ? 'Use image 1 as the Skill face-sheet layout and pixel-scale guide. Keep its 6×6 tile boundaries fixed, but replace template traits where needed to match the brief.'
+    : editing ? 'Modify the supplied current face sheet. Keep the existing identity unless requested otherwise.'
+      : 'Create a new coherent character.';
+  const reference = hasReference ? `${skillGuide ? 'Image 2 is' : 'Use'} the uploaded character appearance reference. Match its recognizable hairstyle, colors, clothing and accessories on the correct native faces.` : '';
+  return `${FACE_INSTRUCTIONS}\nTarget model: ${model === 'alex' ? 'Alex / Slim, 3-pixel-wide arms' : 'Steve / Classic, 4-pixel-wide arms'}.\n${source}\n${reference}\n${protectedEdit ? 'This is a protected local patch. Output the full base face sheet, but the application will accept only the selected unlocked base faces. All other original pixels and the entire original outer layer will be copied unchanged. Do not change the arm model. The current request may override older unlocked outfit intentions, not protected regions.' : ''}\nPersistent character profile (design data, retained independently of recent conversation):\n${character ? characterContext(character) : '(new character; no prior identity claimed)'}\nPrevious design requests (context only):\n${recent || '(none)'}${plan}\nCURRENT USER REQUEST:\n${description}`;
 }
 
 export async function requestImage({ config, prompt, images = [], signal }) {

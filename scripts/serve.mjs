@@ -1,8 +1,10 @@
+import { syncSkill } from './sync-skill.mjs';
+await syncSkill();
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
-const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.png':'image/png', '.json':'application/json' };
+const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.png':'image/png', '.json':'application/json', '.wasm':'application/wasm' };
 const port = Number(process.env.PORT || 4173);
 http.createServer(async (req, res) => {
   try {
