@@ -1,5 +1,5 @@
 import {isImageModelId, listDesignModels, planSkin, renderSkill} from './native-skill.js';
-import { loadImage, validatePixels, assembleFaceSheet, createFaceSheet, renderFlat } from './skin-engine.js';
+import { getUV, loadImage, validatePixels, assembleFaceSheet, createFaceSheet, renderFlat } from './skin-engine.js';
 import { normalizeBaseURL, buildPrompt, requestImage } from './api.js';
 import { PART_LABELS, createCharacter, createCharacterContract, scopeDescription } from './character.js';
 import { buildEditMask, applyPixelPatch, recolorPixels, extractColors } from './pixel-editor.js';
@@ -272,11 +272,14 @@ async function applyLocalRecolor() {
   } catch(error) {toast(error.message);}
   finally{setBusy(false);}
 }
-function showCandidate(version,image,description) {
+function showCandidate(version,image,description,skillAtlas) {
   state.pending={version,description,baseId:state.current?.id || null};
   for(const id of ['candidate-before','candidate-after']) $(`#${id}`).replaceChildren();
   const addFigures=(container,source,model)=>{for(const side of ['front','back']) {const figure=document.createElement('figure');figure.className='flat-figure';figure.append(renderFlat(source,model,side,5),text('figcaption',side==='front'?'正面':'背面'));$(container).append(figure);}};
-  if(state.image) addFigures('#candidate-before',state.image,state.current.model);else $('#candidate-before').append(text('p','新建角色，没有修改前纹理'));
+  $('#candidate-before-title').textContent = skillAtlas ? 'Skill 底稿' : '修改前';
+  if (skillAtlas) addFigures('#candidate-before',skillAtlas,version.model);
+  else if (version.parentId) addFigures('#candidate-before',state.image,state.current.model);
+  else $('#candidate-before').append(text('p','新建角色，没有修改前纹理'));
   addFigures('#candidate-after',image,version.model);
   const report=version.verification.preservation;
   $('#candidate-report').textContent=report?`结构通过 · 改动 ${report.changedPixels} 像素 · 保护区 ${report.protectedChanges} 变化 · 外层 ${report.outerChanges} 变化。未选部位直接保留；接缝与实际还原度仍待检查。`:'新角色结构通过，请检查正背面细节与还原度。';
@@ -447,19 +450,21 @@ async function generate(event) {
     if (skill) {
       design = await planSkin({config:config.text, description, model, current, signal});
       if (!current) {
-        $('#busy-label').textContent = 'Skill 正在绘制头部和外层…';
+        $('#busy-label').textContent = 'Skill 正在绘制分面底稿…';
         skillAtlas = await loadImage(await renderSkill(design, signal));
         if (!checkAtlas(skillAtlas,model).outerPixels) throw new Error('Skill 未生成有效的外层纹理。');
         if (typeof design.name === 'string' && design.name.trim()) character.name = [...design.name.trim()].slice(0,80).join('');
       }
     }
     const images = [];
-    if (current && config.mode === 'edit') images.push(await blobOf(createFaceSheet(sourceImage,current.model)));
+    const skillGuide = !!skillAtlas && config.mode === 'edit';
+    if (skillGuide) images.push(await blobOf(createFaceSheet(skillAtlas,model,{compositeHeadFront:true})));
+    else if (current && config.mode === 'edit') images.push(await blobOf(createFaceSheet(sourceImage,current.model)));
     if (state.reference) images.push(state.reference.blob);
     signal.throwIfAborted();
     $('#busy-label').textContent = '图片模型正在绘制分面纹理…';
     const prompt = buildPrompt({description,model,history:previous,hasReference,editing:!!current && images.length>0,
-      character:current?character:null,protectedEdit:!!current,design});
+      character:current?character:null,protectedEdit:!!current,design,skillGuide});
     const result = await requestImage({config,prompt,images,signal});
     signal.throwIfAborted();
     $('#busy-label').textContent = '正在合成皮肤并校验…';
@@ -470,7 +475,11 @@ async function generate(event) {
     let finalCanvas = canvas;
     if (skillAtlas) {
       const {data} = applyPixelPatch({before:pixelsOf(skillAtlas),candidate:pixelsOf(canvas),model,
-        parts:Object.keys(PART_LABELS),lockedParts:['head'],preserveOuter:true});
+        parts:Object.keys(PART_LABELS),preserveOuter:true});
+      // A fixed front overlay would hide the generated bangs, eyes or accessory.
+      const [x,y,width,height] = getUV(model).head.outer.faces.front;
+      for (let row = y; row < y + height; row++) data.fill(0,(row*64+x)*4,(row*64+x+width)*4);
+      if (!validatePixels(data,64,64,model).outerPixels) throw new Error('合成结果缺少外层纹理。');
       finalCanvas = canvasFromPixels(data);
     }
     controller.signal.throwIfAborted(); updateConfigStatus(true);
@@ -482,9 +491,9 @@ async function generate(event) {
     }
     const candidateImage=await loadImage(png);controller.signal.throwIfAborted();
     const version = makeVersion({name:character.name,model,png,source:'ai',character,parentId:current?.id || null,prompts:[...previous,description].slice(-12),operation:{kind:current?'ai-patch':'ai-create',description,...(design?{design,renderer:'images-with-skill'}:{}),parts:current?options.parts:Object.keys(PART_LABELS),preserveOuter:!!current},preservation:report});
-    const summary = current ? '已保留锁定区域、未选部位与原外层。' : skillAtlas ? '头部和外层来自 Skill，躯干与四肢基础层来自图片模型。' : '已完成基础层绘制。';
+    const summary = current ? '已保留锁定区域、未选部位与原外层。' : skillAtlas ? '图片模型绘制的头部和服装已合成，角色正脸保留在基础层。' : '已完成基础层绘制。';
     message('assistant',`候选结果已准备。${summary}${current && config.mode==='generate'?'\n原图未发送给图片模型，请检查修改区域的接缝。':''}\n请比较正背面，再决定采用或放弃。`);
-    showCandidate(version,candidateImage,description);
+    showCandidate(version,candidateImage,description,skillAtlas);
   } catch (error) {
     if (controller.signal.aborted) message('assistant',timedOut ? '生成超时，已停止等待。请先检查服务商记录后再决定是否重试。' : '已取消本地等待，保留原有皮肤。服务商可能仍在处理并计费。');
     else { let safe = error instanceof TypeError && /fetch|network/i.test(error.message) ? '无法连接 API 或下载图片。请检查网络、HTTPS 和服务商 CORS。' : String(error.message || '生成失败。'); for (const key of [config.key,config.text.key]) if (key) safe = safe.replaceAll(key,'[密钥已隐藏]'); message('error',safe+'\n原有皮肤没有被覆盖。',{label:'填回这条描述',run:() => { $('#prompt-input').value=description; updatePromptCount(); $('#prompt-input').focus(); }}); }

@@ -224,14 +224,19 @@ export function assembleFaceSheet(image, model = 'alex') {
 }
 
 /** Expand the actual atlas's base faces into a 768×768 editing face sheet.
- * Each rectangular UV face fills a 128×128 square; overlays are intentionally omitted.
+ * Each rectangular UV face fills a 128×128 square. The Skill guide can show the
+ * front head overlay so the image model sees the visible face on the template.
  */
-export function createFaceSheet(image, model = 'alex') {
+export function createFaceSheet(image, model = 'alex', {compositeHeadFront = false} = {}) {
   const parts = getUV(model);
   const factor = atlasFactor(image);
   const { canvas, context } = makeCanvas(768, 768);
   PARTS.forEach((part, row) => FACES.forEach((face, column) => {
-    context.drawImage(image, ...parts[part].base.faces[face].map(n => n * factor), column * 128, row * 128, 128, 128);
+    const destination = [column * 128, row * 128, 128, 128];
+    context.drawImage(image, ...parts[part].base.faces[face].map(n => n * factor), ...destination);
+    if (compositeHeadFront && part === 'head' && face === 'front') {
+      context.drawImage(image, ...parts.head.outer.faces.front.map(n => n * factor), ...destination);
+    }
   }));
   return canvas;
 }

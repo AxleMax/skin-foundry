@@ -36,7 +36,7 @@ export async function planSkin({config, description, model, current, signal}) {
     method:'POST', signal, credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
     headers:{Authorization:'Bearer ' + config.key, 'Content-Type':'application/json'},
     body:JSON.stringify({model:config.model, messages:[
-      {role:'system', content:'Interpret the brief into exactly one Minecraft design JSON object. Choose a name, style, theme, features and coherent opaque #RRGGBB palette. Include an appearance string (at most 1000 characters) for the image model describing distinctive details and their placement. The image model draws torso, arms and legs; the local Skill keeps the head and draws the outer layer, so describe shared colors and aligned boundaries. Use the selected arm model and double layers. No markdown.\n' + instructions},
+      {role:'system', content:'Interpret the brief into exactly one Minecraft design JSON object. Choose a name, style, theme, features and coherent opaque #RRGGBB palette. In an appearance string (at most 1000 characters), preserve explicit identity traits such as eye color, silhouette, hair accessory and signature emblem. Prioritize the most recognizable traits and specify their placement on the head, chest, back or limbs with simple native-pixel shapes. Render traits unsupported by the Skill template through this description for the image model. Use one palette across head and clothing, the selected arm model, and double layers. No markdown.\n' + instructions},
       {role:'user', content:JSON.stringify({description,model,context})},
     ]}),
   });
