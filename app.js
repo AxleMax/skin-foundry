@@ -60,9 +60,10 @@ async function displayVersion(version, { syncModel=true, token=++state.selectTok
   const image = await loadImage(version.png);
   const validation = checkAtlas(image,version.model);
   if (token !== state.selectToken) return false;
+  if (!state.current) $('#continue-edit').checked = true;
   state.current = version; state.image = image;
   $('#skin-title').textContent = version.name;
-  const sourceLabels={preset:'插件预设',import:'导入作品',local:'本地编辑',profile:'档案更新',ai:'AI 创作'};
+  const sourceLabels={preset:'选用示例',import:'导入作品',local:'本地编辑',profile:'档案更新',ai:'AI 创作'};
   $('#skin-subtitle').textContent = `${validation.outerPixels ? '双层纹理' : '单层纹理'} · ${version.operation?.description || '请检查接缝与还原度'}`;
   $('#source-badge').textContent = sourceLabels[version.source] || '作品版本';
   $('#current-model').textContent = version.model === 'alex' ? 'ALEX · 纤细' : 'STEVE · 经典';
@@ -88,14 +89,36 @@ function renderFlatView() {
 }
 function setView(view) {
   state.view = view;
-  const fallback = view === '3d' && !state.viewer;
-  $('#skin-canvas').hidden = view !== '3d' || fallback;
-  $('#flat-view').hidden = view !== 'flat' && !fallback;
-  $('#uv-view').hidden = view !== 'uv';
+  const empty = !state.image;
+  const fallback = !empty && view === '3d' && !state.viewer;
+  $('#preview-empty').hidden = !empty;
+  $('#skin-canvas').hidden = empty || view !== '3d' || fallback;
+  $('#flat-view').hidden = empty || (view !== 'flat' && !fallback);
+  $('#uv-view').hidden = empty || view !== 'uv';
   $('#viewer-fallback').hidden = !fallback;
-  $('#preview-hint').hidden = view !== '3d' || fallback;
-  $$('.view-tabs button').forEach(button => { button.classList.toggle('active',button.dataset.view === view); button.setAttribute('aria-pressed',String(button.dataset.view === view)); });
-  for (const id of ['rotate-button','walk-button','reset-view','outer-layer']) $(`#${id}`).disabled = view !== '3d' || !state.viewer;
+  $('#preview-hint').hidden = empty || view !== '3d' || fallback;
+  $$('.view-tabs button').forEach(button => { button.disabled = empty; button.classList.toggle('active',!empty && button.dataset.view === view); button.setAttribute('aria-pressed',String(!empty && button.dataset.view === view)); });
+  for (const id of ['rotate-button','walk-button','reset-view','outer-layer']) $(`#${id}`).disabled = empty || view !== '3d' || !state.viewer;
+}
+function startNewCharacter() {
+  if (state.busy || state.pending) return;
+  state.selectToken++;
+  state.current = null; state.image = null;
+  if (state.viewer) { state.viewer.autoRotate = false; state.viewer.animation = null; }
+  $('#rotate-button').setAttribute('aria-pressed','false');
+  $('#walk-button').setAttribute('aria-pressed','false');
+  $('#uv-image').removeAttribute('src'); $('#flat-view').replaceChildren();
+  $('#continue-edit').checked = false;
+  $('#skin-title').textContent = '还没有当前皮肤';
+  $('#skin-subtitle').textContent = '描述新角色、导入作品，或主动选用左侧示例。';
+  $('#source-badge').textContent = '待创作';
+  $('#current-model').textContent = '尚未选择皮肤';
+  $('#validation-text').textContent = '有皮肤后再进行 UV 校验';
+  $('#validation-strip').firstElementChild.textContent = '○';
+  $('#download-skin').disabled = true; $('#export-project').disabled = true;
+  $('#local-edit-feedback').textContent = '有当前皮肤后，选择原色即可进行本地精确改色。';
+  $$('.preset-card').forEach(card => { card.classList.remove('selected'); card.setAttribute('aria-pressed','false'); card.querySelector('.selected-mark').hidden = true; });
+  setView('3d'); renderHistory(); renderConsistency(); updateGenerationMode();
 }
 function makeVersion({ name, model, png, source, prompts=[], presetId, character, parentId=null, operation, preservation=null, visual='pending' }) {
   character=state.contract.assert(character || createCharacter({name,model,brief:prompts[0] || ''}));
@@ -110,10 +133,11 @@ function addVersion(version) { state.versions.push(version); if (state.versions.
 function renderHistory() {
   $('#history-list').replaceChildren();
   $('#history-total').textContent = String(state.versions.length); $('#collection-count').textContent = String(state.versions.length);
+  if (!state.versions.length) $('#history-list').append(text('div','还没有作品。选用示例、导入作品或采用生成结果后，版本才会出现在这里。','history-empty'));
   [...state.versions].reverse().forEach((version,index) => {
     const button = text('button','',`history-card${version.id === state.current?.id ? ' active' : ''}`); button.type = 'button'; button.disabled = state.busy; button.setAttribute('aria-pressed',String(version.id === state.current?.id));
     const img = document.createElement('img'); img.alt = ''; img.src = version.thumb || version.png;
-    const label = document.createElement('span'); label.append(text('strong',version.name),text('small',`V${String(state.versions.length-index).padStart(2,'0')} · ${version.model === 'alex' ? 'Slim' : 'Classic'} · ${({preset:'预设',import:'导入',local:'改色',profile:'档案',ai:'AI'})[version.source] || '版本'}`));
+    const label = document.createElement('span'); label.append(text('strong',version.name),text('small',`V${String(state.versions.length-index).padStart(2,'0')} · ${version.model === 'alex' ? 'Slim' : 'Classic'} · ${({preset:'示例',import:'导入',local:'改色',profile:'档案',ai:'AI'})[version.source] || '版本'}`));
     if(version.parentId) label.append(text('span',`↳ ${version.operation.kind === 'recolor' ? '局部改色' : version.operation.kind === 'profile' ? '档案与约束' : '沿用角色档案'}`,'version-operation'));
     button.append(img,label); button.addEventListener('click',() => { if (state.busy) return; displayVersion(version).then(() => toast('已回到该版本；下一次修改会从这里继续。')).catch(error => toast(error.message)); });
     $('#history-list').append(button);
@@ -127,18 +151,18 @@ async function choosePreset(preset, announce=true) {
     const image = await loadImage(`./assets/${preset.id}_64.png`); checkAtlas(image,'alex');
     if (token !== state.selectToken || state.busy) return;
     const character=createCharacter({name:preset.name,model:'alex',brief:preset.description,identity:preset.id==='silver_hair_hoodie'?'银白色短发、蓝色眼睛。':'靛紫色长发、青色挑染、青色与淡紫色异色瞳、金色星星发夹。',outfit:preset.description,provenance:'preset'});
-    version = makeVersion({name:preset.name,model:'alex',png:canvasOf(image).toDataURL('image/png'),source:'preset',presetId:preset.id,prompts:[preset.description],character,operation:{kind:'preset',description:'插件原生双层皮肤'}});
+    version = makeVersion({name:preset.name,model:'alex',png:canvasOf(image).toDataURL('image/png'),source:'preset',presetId:preset.id,prompts:[preset.description],character,operation:{kind:'preset',description:'自研双层示例皮肤'}});
     version.thumb = renderFlat(image,'alex','front',3).toDataURL(); addVersion(version);
   }
   await displayVersion(version,{token});
   if (token !== state.selectToken) return;
-  if (announce) message('assistant',`已换上「${preset.name}」。档案、头部双层锁定和外层保留已就绪。\n默认只改躯干与双臂基础层。可以先免费本地改色，或在「档案与范围」中选择部位后用 AI 修改。锁定头部不包含画在躯干上的长发。`);
+  if (announce) message('assistant',`已选用示例「${preset.name}」，并加入本次会话。档案、头部双层锁定和外层保留已就绪。\n默认只改躯干与双臂基础层。可以先免费本地改色，或在「档案与范围」中选择部位后用 AI 修改。锁定头部不包含画在躯干上的长发。`);
 }
 async function renderPresets() {
   for (const preset of PRESETS) {
-    const button = text('button','','preset-card'); button.dataset.id = preset.id; button.dataset.category = preset.category; button.setAttribute('aria-pressed','false');
+    const button = text('button','','preset-card'); button.type = 'button'; button.dataset.id = preset.id; button.dataset.category = preset.category; button.setAttribute('aria-pressed','false'); button.setAttribute('aria-label',`选用示例：${preset.name}`); button.title = '选用后加入本次会话，可继续编辑或下载';
     const thumb = text('span','','preset-thumbnail');
-    const details = text('span'); details.append(text('span',preset.name,'preset-name'),text('span',preset.en,'preset-category'));
+    const details = text('span'); details.append(text('span',preset.name,'preset-name'),text('span','选用示例','preset-category'));
     const swatches = text('span','','swatches'); swatches.setAttribute('aria-hidden','true'); preset.colors.forEach(color => { const dot = document.createElement('i'); dot.style.backgroundColor = color; swatches.append(dot); }); details.append(swatches);
     const mark = text('span','✓','selected-mark'); mark.hidden = true; button.append(thumb,details,mark);
     button.addEventListener('click',() => choosePreset(preset).catch(error => toast(error.message)));
@@ -148,13 +172,25 @@ async function renderPresets() {
 }
 function updateGenerationMode() {
   const editing=$('#continue-edit').checked && !!state.current;
+  $('#continue-edit').disabled=state.busy || !state.current;
   $('#model-select').disabled=state.busy || editing;
   if(editing) $('#model-select').value=state.current.model;
   $('#edit-scope-summary').textContent=editing
     ? `AI 接纳范围：${scopeDescription({...state.current.character,locks:{...state.current.character.locks,outerLayer:true}})}。其余像素直接保留，不依赖模型遵守。`
     : '新建角色：生成完整基础层，不继承旧角色档案或像素锁。';
 }
-function renderConsistency(validation=checkAtlas(state.image,state.current.model)) {
+function renderConsistency(validation) {
+  if (!state.current) {
+    $('#character-name').textContent='等待创建角色';
+    $('#character-lock-summary').textContent='选用或导入皮肤后，可设置档案与编辑范围';
+    $('#local-scope').textContent='有当前皮肤后即可本地改色。';
+    $('#check-structure').textContent='等待皮肤'; $('#check-protection').textContent='尚未开始编辑';
+    $('#check-outer').textContent='等待皮肤'; $('#check-visual').textContent='有皮肤后再检查';
+    $('#source-color').replaceChildren(text('option','请先选用、导入或生成皮肤'));
+    for (const id of ['edit-character','local-edit-scope','source-color','target-color','apply-recolor','mark-reviewed']) $(`#${id}`).disabled=true;
+    return;
+  }
+  validation ||= checkAtlas(state.image,state.current.model);
   const version=state.current, character=version.character, report=version.verification.preservation;
   $('#character-name').textContent=character.name;
   $('#character-lock-summary').textContent=`锁定：${character.locks.parts.map(part=>PART_LABELS[part]).join('、') || '无'} · ${character.locks.outerLayer?'外层保留':'本地可改外层'}`;
@@ -272,9 +308,9 @@ function saveConfig(event) {
 }
 function setBusy(busy) {
   state.busy = busy; $('#busy-overlay').hidden = !busy;
-  for (const selector of ['#generate-button','#prompt-input','#reference-input','#remove-reference','#model-select','#continue-edit','#api-button','#import-project','#edit-character','#local-edit-scope','#source-color','#target-color','#apply-recolor','#mark-reviewed','#accept-candidate','#character-form input','#character-form textarea','#character-form button[type="submit"]','.preset-card','.history-card','.quick-prompts button']) $$(selector).forEach(el => { el.disabled = busy; });
+  for (const selector of ['#generate-button','#prompt-input','#reference-input','#remove-reference','#model-select','#continue-edit','#api-button','#import-project','#new-character','#empty-create','#empty-import','#edit-character','#local-edit-scope','#source-color','#target-color','#apply-recolor','#mark-reviewed','#accept-candidate','#character-form input','#character-form textarea','#character-form button[type="submit"]','.preset-card','.history-card','.quick-prompts button']) $$(selector).forEach(el => { el.disabled = busy; });
   $('#generate-button').firstChild.textContent = busy ? '绘制中 ' : '生成 ';
-  if(state.current) {renderConsistency();updateGenerationMode();}
+  renderConsistency();updateGenerationMode();
 }
 async function generate(event) {
   event?.preventDefault(); if (state.busy || state.pending) return;
@@ -356,6 +392,9 @@ async function importProject(file) {
 }
 
 function bindEvents() {
+  $('#new-character').addEventListener('click',()=>{ startNewCharacter(); $('#prompt-input').focus(); });
+  $('#empty-create').addEventListener('click',()=>$('#prompt-input').focus());
+  $('#empty-import').addEventListener('click',()=>$('#import-project').click());
   for(const id of ['edit-character','local-edit-scope']) $(`#${id}`).addEventListener('click',openCharacter);
   $('#character-form').addEventListener('submit',saveCharacter);
   $('#apply-recolor').addEventListener('click',applyLocalRecolor);
@@ -378,7 +417,7 @@ function bindEvents() {
   $('#reset-view').addEventListener('click',()=>{if(state.viewer){state.viewer.autoRotate=false;state.viewer.animation=null;state.viewer.playerObject.rotation.y=0;state.viewer.camera.position.set(23,10,65);state.viewer.zoom=.82;state.viewer.controls.update();$('#rotate-button').setAttribute('aria-pressed','false');$('#walk-button').setAttribute('aria-pressed','false');}});
   $('#generate-form').addEventListener('submit',generate); $('#prompt-input').addEventListener('input',updatePromptCount);
   $('#prompt-input').addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();$('#generate-form').requestSubmit();}});
-  $$('.quick-prompts button').forEach(button=>button.addEventListener('click',()=>{$('#prompt-input').value=button.dataset.prompt;updatePromptCount();$('#prompt-input').focus();}));
+  $$('.quick-prompts button').forEach(button=>button.addEventListener('click',()=>{$('#prompt-input').value=state.current && $('#continue-edit').checked ? button.dataset.prompt : button.dataset.createPrompt;updatePromptCount();$('#prompt-input').focus();}));
   $('#cancel-generation').addEventListener('click',()=>state.controller?.abort());
   $('#reference-input').addEventListener('change',event=>{attachReference(event.target.files[0]).catch(error=>toast(error.message));event.target.value='';});
   $('#remove-reference').addEventListener('click',()=>{referenceToken++;state.reference=null;$('#reference-preview').hidden=true;$('#reference-thumb').removeAttribute('src');});
@@ -393,6 +432,6 @@ async function start() {
   if(!response.ok) throw new Error('角色规范文件加载失败。');
   state.contract=createCharacterContract(await response.json());
   bindEvents();loadConfig();initializeViewer();await renderPresets();
-  try { await choosePreset(PRESETS[0],false); } catch(error) { message('error',`预设加载失败：${error.message}。请通过 npm run dev 或 HTTP 静态服务器打开网页，不要直接双击 HTML。`); }
+  startNewCharacter();
 }
 start().catch(()=>toast('页面初始化失败，请刷新或检查静态文件是否完整。'));
